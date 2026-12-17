@@ -1,0 +1,316 @@
+// JS 线程 ↔ 界面线程之间的通信层
+// 设计：JS 线程发一条命令后阻塞等回复，界面线程每帧取走所有命令并立刻回包，
+// 这样语言核心的同步写法（创建窗口、读取属性）在原生环境下依然成立。
+use std::collections::VecDeque;
+use std::sync::{mpsc, Condvar, Mutex};
+
+use serde_json::Value;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Val {
+    Null,
+    Bool(bool),
+    Num(f64),
+    Str(String),
+}
+
+impl Val {
+    pub fn from_json(v: &Value) -> Val {
+        match v {
+            Value::Null => Val::Null,
+            Value::Bool(b) => Val::Bool(*b),
+            Value::Number(n) => Val::Num(n.as_f64().unwrap_or(0.0)),
+            Value::String(s) => Val::Str(s.clone()),
+            other => Val::Str(other.to_string()),
+        }
+    }
+
+    pub fn to_json(&self) -> Value {
+        match self {
+            Val::Null => Value::Null,
+            Val::Bool(b) => Value::Bool(*b),
+            Val::Num(n) => serde_json::json!(*n),
+            Val::Str(s) => Value::String(s.clone()),
+        }
+    }
+
+    pub fn as_str(&self) -> String {
+        match self {
+            Val::Null => String::new(),
+            Val::Bool(b) => b.to_string(),
+            Val::Num(n) => crate::util::num_to_string(*n),
+            Val::Str(s) => s.clone(),
+        }
+    }
+
+    pub fn as_num(&self) -> f64 {
+        match self {
+            Val::Num(n) => *n,
+            Val::Bool(b) => {
+                if *b {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
+            Val::Str(s) => s.trim().parse().unwrap_or(0.0),
+            Val::Null => 0.0,
+        }
+    }
+
+    pub fn as_bool(&self) -> bool {
+        match self {
+            Val::Bool(b) => *b,
+            Val::Num(n) => *n != 0.0,
+            Val::Str(s) => !s.is_empty(),
+            Val::Null => false,
+        }
+    }
+}
+
+pub type Reply = Result<Val, String>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Window,
+    Label,
+    Button,
+    Entry,
+    Textarea,
+    Select,
+    Checkbox,
+    Slider,
+    Progress,
+    Canvas,
+    Row,
+    Column,
+    Separator,
+}
+
+impl Kind {
+    pub fn parse(s: &str) -> Option<Kind> {
+        Some(match s {
+            "window" => Kind::Window,
+            "label" => Kind::Label,
+            "button" => Kind::Button,
+            "entry" => Kind::Entry,
+            "textarea" => Kind::Textarea,
+            "select" => Kind::Select,
+            "checkbox" => Kind::Checkbox,
+            "slider" => Kind::Slider,
+            "progress" => Kind::Progress,
+            "canvas" => Kind::Canvas,
+            "row" => Kind::Row,
+            "col" => Kind::Column,
+            "separator" => Kind::Separator,
+            _ => return None,
+        })
+    }
+}
+
+/// 控件属性（与 gui_shim.js 里的 PROP_MAP 一一对应）
+#[derive(Clone, Debug)]
+pub struct Props {
+    pub text: String,
+    pub title: String,
+    pub values: Vec<String>,
+    pub checked: bool,
+    pub value: f64,
+    pub min: f64,
+    pub max: f64,
+    pub fontsize: f32,
+    pub color: Option<String>,
+    pub background: Option<String>,
+    pub visible: bool,
+    pub enabled: bool,
+    pub width: Option<f32>,
+    pub height: Option<f32>,
+}
+
+impl Default for Props {
+    fn default() -> Self {
+        Props {
+            text: String::new(),
+            title: String::new(),
+            values: Vec::new(),
+            checked: false,
+            value: 0.0,
+            min: 0.0,
+            max: 100.0,
+            fontsize: 0.0,
+            color: None,
+            background: None,
+            visible: true,
+            enabled: true,
+            width: None,
+            height: None,
+        }
+    }
+}
+
+impl Props {
+    pub fn from_json(v: &Value) -> Props {
+        let mut p = Props::default();
+        if let Value::Object(map) = v {
+            for (k, val) in map {
+                match k.as_str() {
+                    "text" => p.text = json_str(val),
+                    "title" => p.title = json_str(val),
+                    "values" => {
+                        if let Value::Array(items) = val {
+                            p.values = items.iter().map(json_str).collect();
+                        }
+                    }
+                    "checked" => p.checked = val.as_bool().unwrap_or(false),
+                    "value" => p.value = val.as_f64().unwrap_or(0.0),
+                    "min" => p.min = val.as_f64().unwrap_or(0.0),
+                    "max" => p.max = val.as_f64().unwrap_or(100.0),
+                    "fontsize" => p.fontsize = val.as_f64().unwrap_or(0.0) as f32,
+                    "color" => p.color = Some(json_str(val)),
+                    "background" => p.background = Some(json_str(val)),
+                    "visible" => p.visible = val.as_bool().unwrap_or(true),
+                    "enabled" => p.enabled = val.as_bool().unwrap_or(true),
+                    "width" => p.width = val.as_f64().map(|n| n as f32),
+                    "height" => p.height = val.as_f64().map(|n| n as f32),
+                    _ => {}
+                }
+            }
+        }
+        p
+    }
+}
+
+fn json_str(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        Value::Null => String::new(),
+        other => other.to_string(),
+    }
+}
+
+/// JS 线程发往界面线程的命令
+pub enum Cmd {
+    Create {
+        id: u64,
+        parent: u64,
+        kind: Kind,
+        props: Props,
+        reply: mpsc::Sender<Reply>,
+    },
+    Set {
+        id: u64,
+        prop: String,
+        value: Val,
+        reply: mpsc::Sender<Reply>,
+    },
+    Get {
+        id: u64,
+        prop: String,
+        reply: mpsc::Sender<Reply>,
+    },
+    Bind {
+        id: u64,
+        event: String,
+        token: String,
+        reply: mpsc::Sender<Reply>,
+    },
+    Call {
+        id: u64,
+        method: String,
+        args: Vec<Val>,
+        reply: mpsc::Sender<Reply>,
+    },
+    Dialog {
+        kind: String,
+        message: String,
+        title: String,
+        default: Option<String>,
+        reply: mpsc::Sender<Reply>,
+    },
+    Timer {
+        ms: u64,
+        token: String,
+        repeat: bool,
+        reply: mpsc::Sender<Reply>,
+    },
+    TimerStop {
+        token: String,
+        reply: mpsc::Sender<Reply>,
+    },
+    /// 程序进入「窗口事件循环」
+    Run {
+        reply: mpsc::Sender<Reply>,
+    },
+    /// 程序主动关闭某个窗口
+    Quit {
+        id: u64,
+        reply: mpsc::Sender<Reply>,
+    },
+    Output(String),
+    Input {
+        prompt: String,
+        reply: mpsc::Sender<String>,
+    },
+    /// 程序抛出错误（已经格式化好的提示文本）
+    Error(String),
+    /// 程序正常结束
+    Done,
+}
+
+/// 界面线程一侧的接收端 + JS 线程一侧的发送端
+pub struct Bridge {
+    tx: mpsc::Sender<Cmd>,
+    events: Mutex<VecDeque<String>>,
+    cv: Condvar,
+    ctx: Mutex<Option<eframe::egui::Context>>,
+}
+
+impl Bridge {
+    pub fn new() -> (std::sync::Arc<Bridge>, mpsc::Receiver<Cmd>) {
+        let (tx, rx) = mpsc::channel();
+        (
+            std::sync::Arc::new(Bridge {
+                tx,
+                events: Mutex::new(VecDeque::new()),
+                cv: Condvar::new(),
+                ctx: Mutex::new(None),
+            }),
+            rx,
+        )
+    }
+
+    pub fn attach_ctx(&self, ctx: eframe::egui::Context) {
+        *self.ctx.lock().unwrap() = Some(ctx);
+    }
+
+    pub fn request_repaint(&self) {
+        if let Some(ctx) = self.ctx.lock().unwrap().as_ref() {
+            ctx.request_repaint();
+        }
+    }
+
+    pub fn send(&self, cmd: Cmd) {
+        let _ = self.tx.send(cmd);
+        self.request_repaint();
+    }
+
+    /// 界面线程 → JS 线程：投递一个事件（JSON）或退出信号（空串）
+    pub fn push_event(&self, json: String) {
+        self.events.lock().unwrap().push_back(json);
+        self.cv.notify_all();
+    }
+
+    /// JS 线程：阻塞等待下一个事件；返回 None 表示窗口已全部关闭
+    pub fn wait_event(&self) -> Option<String> {
+        let mut q = self.events.lock().unwrap();
+        loop {
+            if let Some(item) = q.pop_front() {
+                if item.is_empty() {
+                    return None;
+                }
+                return Some(item);
+            }
+            q = self.cv.wait(q).unwrap();
+        }
+    }
+}

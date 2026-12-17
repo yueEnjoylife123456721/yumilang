@@ -1,9 +1,9 @@
 # YumiLang
 
-> 一门对标 Python、像 Scratch 一样好上手的中文编程语言。
-> 中文关键字，中英文符号全兼容，一套核心代码多端复用。
+> 一门中文编程语言：中文关键字、中英符号全兼容。
+> 桌面版是一个可执行文件，装上就能用 —— 打开就是编辑器，写完按 F5 就运行。
 
-当前版本：**v1.2.1**（见 [VERSION](file:///workspace/VERSION) 与 [CHANGELOG](file:///workspace/CHANGELOG.md)）
+当前版本：**v1.4.0**（见 [VERSION](file:///workspace/VERSION) 与 [CHANGELOG](file:///workspace/CHANGELOG.md)）
 
 ```yumi
 # 你好，世界
@@ -20,9 +20,48 @@
     打印 "1 到 3 的和是 {累加(3)}"
 ```
 
-## 窗口编程（GUI）
+## 桌面版：一个文件，装上就能用
 
-YumiLang 自带窗口能力，写法像 tkinter 一样直接，底层用**系统原生控件**：不打包浏览器内核、不依赖 Chromium，内存占用与一个普通 tk 程序相当（约 20–30 MB）。
+`yumi`（Windows 上是 `yumi.exe`）就是整个语言：编辑器、运行器、窗口运行时全都在里面。
+
+- **不需要安装任何东西**：不用 Node、不用 Python、不用浏览器内核，也不用装 Electron。
+- **打开就是 IDE**：菜单栏、标签页、语法高亮、输出面板、示例、快捷键。
+- **窗口是真正的系统窗口**：每个 `窗口()` 都是一个独立的操作系统窗口，不是网页，也不是内嵌页面。
+- **体积小、启动快**：单个可执行文件，双击即开。
+
+### 拿到可执行文件
+
+从 [Releases](https://github.com/yueEnjoylife123456721/yumilang/releases) 下载对应平台的压缩包，解压后得到 `yumi` / `yumi.exe`，放到任意目录就能用（想加进 PATH 也可以）。
+
+也可以自己构建（需要 Rust 1.85+）：
+
+```bash
+npm run native     # 生成内嵌语言核心 + cargo build --release
+# 产物：native/target/release/yumi（Windows 为 yumi.exe）
+```
+
+### 用法
+
+```bash
+yumi                      # 打开编辑器
+yumi 程序.yumi            # 直接运行程序（有窗口时弹出原生窗口）
+yumi -e "打印 1+1"        # 跑一段代码
+yumi --console 程序.yumi  # 只走命令行，不创建窗口
+yumi --version            # 查看版本
+```
+
+编辑器里：`Ctrl+N` 新建、`Ctrl+O` 打开、`Ctrl+S` 保存、`F5` 运行、`Shift+F5` 停止；
+「示例」菜单里有 11 个可直接运行的例子，「帮助 → 语法速查」是一个随手可查的小抄。
+
+### 运行环境
+
+- **Windows**：Windows 10 及以上，双击即用。
+- **macOS**：macOS 11 及以上。
+- **Linux**：需要系统里常见的图形库（`libGL`、`libxkbcommon-x11`、X11 或 Wayland），主流桌面发行版默认都有；没有图形界面时可加 `--console` 纯命令行运行。
+
+## 用 YumiLang 写窗口程序
+
+窗口控件是语言内置的，写法直接，底层用原生控件绘制：
 
 ```yumi
 应用 是 窗口("我的第一个应用", 460, 320)
@@ -36,8 +75,6 @@ YumiLang 自带窗口能力，写法像 tkinter 一样直接，底层用**系统
 按钮(应用, "打招呼").点击(打招呼)
 应用.运行()
 ```
-
-运行：`yumi 程序.yumi`（窗口程序需要真实桌面环境；网页版 IDE 在浏览器沙箱内，会给出中文提示而不创建窗口）。
 
 ### 控件与事件
 
@@ -60,7 +97,7 @@ YumiLang 自带窗口能力，写法像 tkinter 一样直接，底层用**系统
 对话框：`提示框(文字, 标题?)`、`确认框(文字) → 真/假`、`输入提示(提示) → 文本`、`选择文件()`、`保存文件()`。
 定时器：`定时(毫秒, 函数)`（重复，返回对象可 `.停止()`）、`延时(毫秒, 函数)`（一次）。
 
-事件回调要用**具名函数**传入（语言里的匿名函数只支持单行表达式）：
+事件回调要传函数，多行逻辑写成具名函数：
 
 ```yumi
 函数 画点(事件)
@@ -69,83 +106,26 @@ YumiLang 自带窗口能力，写法像 tkinter 一样直接，底层用**系统
 布.点击(画点)
 ```
 
-### 运行要求
+完整示例见 [09-窗口问候](file:///workspace/examples/09-窗口问候.yumi)、[10-计数器](file:///workspace/examples/10-计数器.yumi)、[11-画板](file:///workspace/examples/11-画板.yumi)，编辑器「示例」菜单里可以直接打开运行。
 
-窗口由 `gui/tk_host.py` 承载，使用 Python 标准库自带的 tkinter（**无需 pip 安装任何包**）：
+## 三种用法
 
-- Windows：安装 Python 3 时勾选 `tcl/tk and IDLE`
-- macOS：`brew install python-tk`，或用官网版 Python
-- Ubuntu/Debian：`sudo apt install python3-tk`
-
-找不到 tkinter 时会给出上面这份安装提示，而不是一堆堆栈。完整示例见 [09-窗口问候](file:///workspace/examples/09-窗口问候.yumi)、[10-计数器](file:///workspace/examples/10-计数器.yumi)、[11-画板](file:///workspace/examples/11-画板.yumi)。
-
-## 为什么是 YumiLang
-
-| 目标 | 做法 |
-| --- | --- |
-| 中文学得会 | 关键字全是中文（`若`/`重复`/`当`/`遍历`/`函数`/`返回`），同时保留英文别名 |
-| 符号不折腾 | `，`＝`,`、`：`＝`:`、`（`＝`(`、`。`＝换行、`＝`＝`=`、`＞`＝`>`；全角数字、全角字母也能跑 |
-| 写得足够短 | 一行函数、无括号调用、文本插值、行内 `若…则…`、`x 是 1` 直接赋值 |
-| 错误看得懂 | 中文报错 + 行列定位 + 源码指认 + 修改建议 |
-| 一套代码多端 | 核心是零依赖 ESM 模块：桌面窗口（Electron / 免安装）、浏览器 IDE、Node CLI、Web Worker、嵌入式库都跑同一份解释器 |
-
-## 三端一览
-
-| 端 | 启动 | 特点 |
+| 用法 | 启动 | 说明 |
 | --- | --- | --- |
-| 桌面窗口 | `npm run desktop` | 原生窗口 + 中文菜单 + 系统文件对话框，`.yumi` 双击打开，`F5` 运行 |
-| 桌面窗口（免安装） | `npm run desktop:lite` | 复用系统 Chrome/Edge，应用模式开独立窗口，不下载 Electron |
-| 网页 IDE | `npm run ide` 或双击 `dist/yumi-ide.html` | 零依赖单文件，可放任意静态托管 |
-| 命令行 | `yumi 程序.yumi` | 运行文件 / `-e` 片段 / REPL / 管道输入 / **窗口程序** |
+| 编辑器（推荐） | 双击 `yumi` | 菜单、标签页、语法高亮、输出面板、示例、快捷键 |
+| 命令行 | `yumi 程序.yumi` | 同一个可执行文件，适合脚本与批处理；窗口程序照常弹窗 |
+| 网页版 IDE | 已弃用 | 见下方「已弃用」 |
 
-> 上面两种「桌面窗口」是用来看代码和跑代码的编辑器；如果你要的是**用 YumiLang 写一个窗口程序**，见下面的「窗口编程」。
+核心解释器是零依赖的一份 JavaScript，桌面版把它内嵌在可执行文件里运行，
+所以**桌面版、命令行、以及作为库被 Node 嵌入时，跑的都是同一份语言核心**。
 
-## 快速开始
+## 已弃用
 
-### 桌面版（窗口化操作，推荐）
+从 v1.4.0 起，下面这些方式只保留代码、不再更新，后续版本会移除：
 
-```bash
-npm install          # 只装 Electron 一个开发依赖
-npm run build        # 生成 IDE 页面
-npm run desktop      # 打开桌面窗口
-```
-
-桌面版是原生窗口应用：中文菜单栏、系统打开/保存对话框、`.yumi` 文件双击打开、`F5` 运行、`F11` 全屏。
-
-不想安装 Electron 也能得到独立窗口（复用系统里的 Chrome / Edge / Chromium）：
-
-```bash
-npm run desktop:lite
-```
-
-### 网页版 IDE
-
-```bash
-npm run build   # 生成单文件 IDE
-npm run ide     # 打开 http://localhost:5173/
-```
-
-也可以直接双击 [dist/yumi-ide.html](file:///workspace/dist/yumi-ide.html) —— 单文件、离线可用、零依赖。
-
-### 命令行
-
-```bash
-yumi 程序.yumi          # 运行文件
-yumi -e '打印 "你好"'   # 运行一段代码
-yumi                    # 交互式 REPL
-echo 小明 | yumi 程序.yumi   # 用管道喂给 输入()
-```
-
-无需安装依赖，Node 18+ 直接跑：`node bin/yumi.js examples/01-你好世界.yumi`
-
-### 作为库嵌入
-
-```js
-import { runSafe, parse, VERSION } from 'yumilang';
-
-const r = runSafe('打印 "hi"', { output: (line) => console.log(line) });
-if (!r.ok) console.error(r.error.format(source));
-```
+- `src/ide/`、`dist/yumi-ide.html`、根目录 `index.html`：网页版 IDE。桌面版自带编辑器，不再需要浏览器。
+- `src/cli/gui.js`、`gui/tk_host.py`：基于 Python tkinter 的窗口宿主。桌面版直接用原生窗口，无需 Python。
+- `desktop/`（Electron 外壳）与 `npm run desktop` / `desktop:lite`：改为直接使用桌面版可执行文件。
 
 ## 语法速览
 
@@ -194,7 +174,7 @@ if (!r.ok) console.error(r.error.format(source));
 函数 问候(名字, 前缀 = "你好")
     返回 "{前缀}，{名字}！"
 
-双倍 是 (x) => x * 2            # 匿名函数
+双倍 是 (x) => x * 2            # 匿名函数（单行表达式）
 打印 [1, 2, 3].映射(双倍)
 ```
 
@@ -222,11 +202,12 @@ if (!r.ok) console.error(r.error.format(source));
 ```
 
 模块：`数学 文本 列表 字典 时间 随机 系统 文件`。
-`文件` 模块（读/写/存在/列表）只在命令行版可用，网页 IDE 出于安全考虑不提供。
+`文件` 模块（读/写/存在/列表）在桌面版与命令行版可用。
 
 ## 设计约定
 
 - **注释** 用 `#`。`//` 是整除运算符，不是注释。
+- **符号等价**：`，`＝`,`、`。`＝换行、`：`＝`:`、`（`＝`(`、`【`＝`[`、`「文本」`＝`"文本"`；全角数字、全角字母也能跑。
 - **缩进** 用 4 个空格（或一个 Tab），同一块要一致；也可以用 `{ }`。
 - **一行多句** 用 `；` 或 `;` 分隔；`。` 也是语句结束符。
 - **中文词与关键字紧挨时建议加空格**：`若x>3则` 能正确切分（后面跟 ASCII），但 `若甲>3则` 会把 `若甲` 当成变量名。
@@ -236,37 +217,39 @@ if (!r.ok) console.error(r.error.format(source));
 ## 项目结构
 
 ```
-bin/yumi.js          命令行入口（文件 / -e / REPL）
-src/core/           语言核心（零依赖 ESM，浏览器与 Node 共用）
-  lexer.js           词法：中英符号归一化、中文连写切词、缩进
-  parser.js          语法：缩进块 / 花括号块 / 行内体 / 插值
-  interpreter.js     解释执行：作用域、闭包、步数上限
-  stdlib.js          内置函数、模块、类型方法
-  values.js          值的表示与转换
-src/ide/             网页 IDE 源码（模板 / 样式 / 交互）
-src/cli/gui.js       窗口运行时（Node 侧）：启动宿主、控件对象、事件分发
-gui/tk_host.py       窗口宿主：tkinter 原生控件、布局与主循环
-desktop/main.cjs     Electron 主进程：窗口、中文菜单、文件对话框
-desktop/preload.cjs  安全桥接，只向页面暴露文件与命令能力
-desktop/launch.js    免安装窗口版：本地服务 + 系统 Chromium 应用模式
-tools/build-ide.js   把核心 + IDE 打包成单文件 HTML
-examples/            8 个示例程序
-tests/               自动化测试（node --test）
-dist/yumi-ide.html   构建产物：单文件离线 IDE
+native/                桌面版（Rust + 内嵌 QuickJS + egui）
+  src/main.rs          入口：编辑器 / 运行文件 / -e / --console
+  src/app.rs           编辑器界面、文件对话框、程序窗口宿主
+  src/widgets.rs       窗口控件的存储与原生绘制
+  src/bridge.rs        JS 线程 ↔ 界面线程的命令与事件通道
+  src/js.rs            内嵌脚本引擎与 __yumi_* 原生能力
+  src/highlight.rs     编辑器语法高亮
+  src/fonts.rs         从系统加载中文字体
+  assets/yumi_core.js  打包后的语言核心（由 tools/build-native-core.js 生成）
+  assets/gui_shim.js   把窗口协议接到原生控件
+  assets/runner.js     启动脚本：跑用户程序并回传错误
+src/core/              语言核心（零依赖 ESM，桌面版与 Node 共用同一份）
+  lexer.js             词法：中英符号归一化、中文连写切词、缩进
+  parser.js            语法：缩进块 / 花括号块 / 行内体 / 插值
+  interpreter.js       解释执行：作用域、闭包、步数上限
+  stdlib.js            内置函数、模块、类型方法
+  values.js            值的表示与转换
+bin/yumi.js            旧的命令行入口（Node 版，保留）
+tools/build-native-core.js  生成桌面版内嵌核心与关键字表
+examples/              11 个示例程序
+tests/                 自动化测试（node --test）
 ```
+
+已弃用的目录：`src/ide/`、`src/cli/gui.js`、`gui/`、`desktop/`、`dist/`。
 
 ## 开发
 
 ```bash
-node --test tests/*.test.js   # 跑测试
-npm run build                 # 重新生成 dist/yumi-ide.html 与 index.html
-npm run ide                   # 本地起网页 IDE
-npm run desktop               # 启动 Electron 桌面版
-npm run desktop:lite          # 免安装桌面窗口
+node --test tests/*.test.js     # 语言核心的自动化测试
+node tools/build-native-core.js # 重新生成桌面版内嵌核心
+npm run native                  # 构建桌面版（release）
+cargo run --manifest-path native/Cargo.toml   # 开发时直接跑
 ```
-
-桌面版与网页版共用同一份 `dist/yumi-ide.html`；页面通过 `window.yumiDesktop` 判断是否在桌面壳中，
-存在时文件操作走原生对话框，不存在时退回浏览器下载，因此两端行为一致、无需维护两套界面。
 
 ## 版本管理
 

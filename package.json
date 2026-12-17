@@ -1,7 +1,7 @@
 {
   "name": "yumilang",
-  "version": "1.3.0",
-  "description": "YumiLang — 极简中文编程语言：对标 Python 的表达力，像 Scratch 一样简单，中英符号全兼容，内置原生窗口能力，一套核心多端复用",
+  "version": "1.4.0",
+  "description": "YumiLang — 极简中文编程语言：中文关键字、中英符号全兼容，内置原生窗口能力，一套核心多端复用",
   "type": "module",
   "bin": {
     "yumi": "./bin/yumi.js"
@@ -16,7 +16,8 @@
     "ide": "node tools/serve.js",
     "build": "node tools/build-ide.js",
     "desktop": "electron desktop/main.cjs",
-    "desktop:lite": "node desktop/launch.js"
+    "desktop:lite": "node desktop/launch.js",
+    "native": "node tools/build-native-core.js && cargo build --release --manifest-path native/Cargo.toml"
   },
   "keywords": [
     "yumilang",

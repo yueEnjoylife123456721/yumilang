@@ -4,3 +4,7 @@ dist/*.map
 *.log
 .idea/
 .vscode/
+
+# Rust 构建产物
+native/target/
+.yumi-run-*.yumi

@@ -6,7 +6,7 @@ import { YumiError } from './errors.js';
 import { toStr } from './values.js';
 
 export { tokenize, parse, Interpreter, Env, YumiError, toStr, KEYWORDS };
-export const VERSION = '1.1.0';
+export const VERSION = '1.4.0';
 export const LANG = 'YumiLang';
 
 /**

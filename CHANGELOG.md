@@ -3,6 +3,37 @@
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)：`主版本.次版本.修订号`。
 语言版本号保存在 [VERSION](file:///workspace/VERSION) 与 `package.json`，每次发布同步打 Git 标签。
 
+## v1.4.0 — 桌面版：一个可执行文件，装上就能用
+
+### 新增：原生桌面版（`native/`）
+- 单个可执行文件 `yumi`（Windows 为 `yumi.exe`）：**不需要 Node、不需要 Python、不需要浏览器内核，也不需要 Electron**，双击即开。
+- 打开就是编辑器：菜单栏、多标签页、行号列号、语法高亮、输出面板、程序输入、示例菜单、语法速查、快捷键（Ctrl+N/O/S、F5、Shift+F5）。
+- 运行程序时会另起一个进程执行，IDE 不卡死；「停止」直接结束该进程，输出与错误实时回显到输出面板。
+- 打开/保存用的是自绘的原生文件对话框，不依赖系统组件。
+
+### 新增：原生窗口运行时
+- 语言里的 `窗口()` 每个都是真实的操作系统窗口（egui 视口），不是网页、不是内嵌页面。
+- 控件全部原生绘制：标签、按钮、输入框、多行文本、下拉框、勾选框、滑块、进度条、画布、行/列、分割线。
+- 画布支持 `画线 画矩形 画圆 画文字 清除`，点击事件回传坐标；对话框、定时器、事件绑定行为与之前一致。
+- 中文字体从系统自动加载（Windows/macOS/Linux 各有候选，可用 `YUMI_FONT` 指定），缺字体时给出提示。
+
+### 实现方式
+- Rust + egui 负责界面，内嵌 QuickJS 运行现有语言核心；`src/core/` 一行都没改，仍是零依赖 ESM。
+- JS 线程与界面线程用「命令 + 阻塞等回复」的通道通信，语言里的同步写法在原生环境同样成立。
+- 语言核心在构建时打包进二进制（`tools/build-native-core.js`），运行时不需要任何外部文件。
+- 没有图形界面时自动退回命令行模式，也可以显式加 `--console`。
+
+### 工程
+- 新增 GitHub Actions 工作流：Linux / Windows / macOS 三平台构建产物 + 语言核心测试。
+- 版本号统一到 1.4.0（`VERSION`、`package.json`、核心导出）。
+
+### 弃用
+- 网页版 IDE（`src/ide/`、`dist/yumi-ide.html`、根 `index.html`）。
+- Python tkinter 窗口宿主（`src/cli/gui.js`、`gui/tk_host.py`）。
+- Electron 外壳（`desktop/`、`npm run desktop`、`desktop:lite`）。
+
+以上仅保留代码，不再更新，后续版本移除。
+
 ## v1.3.0 — 语言内置窗口能力
 
 ### 新增：用 YumiLang 直接写桌面窗口程序
