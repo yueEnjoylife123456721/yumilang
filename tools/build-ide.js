@@ -40,8 +40,8 @@ const html = tpl
   .replace('/*{{CSS}}*/', () => css)
   .replace('/*{{CORE}}*/', () => bundle)
   .replace('{{EXAMPLES}}', () => JSON.stringify(examples).replace(/<\/script>/gi, '<\\/script>'))
-  .replace('v1.1.0</title>', () => `v${pkg.version}</title>`)
-  .replace('/*{{APP}}*/', () => app);
+  .replace('/*{{APP}}*/', () => app)
+  .replace(/v1\.1\.0\b/g, () => `v${pkg.version}`);
 
 const distDir = path.join(root, 'dist');
 fs.mkdirSync(distDir, { recursive: true });

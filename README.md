@@ -1,9 +1,9 @@
-# YumiLang · 羽语言
+# YumiLang
 
 > 一门对标 Python、像 Scratch 一样好上手的中文编程语言。
 > 中文关键字，中英文符号全兼容，一套核心代码多端复用。
 
-当前版本：**v1.1.0**（见 [VERSION](file:///workspace/VERSION) 与 [CHANGELOG](file:///workspace/CHANGELOG.md)）
+当前版本：**v1.2.0**（见 [VERSION](file:///workspace/VERSION) 与 [CHANGELOG](file:///workspace/CHANGELOG.md)）
 
 ```yumi
 # 你好，世界
@@ -28,11 +28,36 @@
 | 符号不折腾 | `，`＝`,`、`：`＝`:`、`（`＝`(`、`。`＝换行、`＝`＝`=`、`＞`＝`>`；全角数字、全角字母也能跑 |
 | 写得足够短 | 一行函数、无括号调用、文本插值、行内 `若…则…`、`x 是 1` 直接赋值 |
 | 错误看得懂 | 中文报错 + 行列定位 + 源码指认 + 修改建议 |
-| 一套代码多端 | 核心是零依赖 ESM 模块：Node CLI、浏览器 IDE、Web Worker、嵌入式都跑同一份解释器 |
+| 一套代码多端 | 核心是零依赖 ESM 模块：桌面窗口（Electron / 免安装）、浏览器 IDE、Node CLI、Web Worker、嵌入式库都跑同一份解释器 |
+
+## 三端一览
+
+| 端 | 启动 | 特点 |
+| --- | --- | --- |
+| 桌面窗口 | `npm run desktop` | 原生窗口 + 中文菜单 + 系统文件对话框，`.yumi` 双击打开，`F5` 运行 |
+| 桌面窗口（免安装） | `npm run desktop:lite` | 复用系统 Chrome/Edge，应用模式开独立窗口，不下载 Electron |
+| 网页 IDE | `npm run ide` 或双击 `dist/yumi-ide.html` | 零依赖单文件，可放任意静态托管 |
+| 命令行 | `yumi 程序.yumi` | 运行文件 / `-e` 片段 / REPL / 管道输入 |
 
 ## 快速开始
 
-### 网页版 IDE（推荐）
+### 桌面版（窗口化操作，推荐）
+
+```bash
+npm install          # 只装 Electron 一个开发依赖
+npm run build        # 生成 IDE 页面
+npm run desktop      # 打开桌面窗口
+```
+
+桌面版是原生窗口应用：中文菜单栏、系统打开/保存对话框、`.yumi` 文件双击打开、`F5` 运行、`F11` 全屏。
+
+不想安装 Electron 也能得到独立窗口（复用系统里的 Chrome / Edge / Chromium）：
+
+```bash
+npm run desktop:lite
+```
+
+### 网页版 IDE
 
 ```bash
 npm run build   # 生成单文件 IDE
@@ -158,6 +183,9 @@ src/core/           语言核心（零依赖 ESM，浏览器与 Node 共用）
   stdlib.js          内置函数、模块、类型方法
   values.js          值的表示与转换
 src/ide/             网页 IDE 源码（模板 / 样式 / 交互）
+desktop/main.cjs     Electron 主进程：窗口、中文菜单、文件对话框
+desktop/preload.cjs  安全桥接，只向页面暴露文件与命令能力
+desktop/launch.js    免安装窗口版：本地服务 + 系统 Chromium 应用模式
 tools/build-ide.js   把核心 + IDE 打包成单文件 HTML
 examples/            8 个示例程序
 tests/               自动化测试（node --test）
@@ -169,8 +197,13 @@ dist/yumi-ide.html   构建产物：单文件离线 IDE
 ```bash
 node --test tests/*.test.js   # 跑测试
 npm run build                 # 重新生成 dist/yumi-ide.html 与 index.html
-npm run ide                   # 本地起 IDE
+npm run ide                   # 本地起网页 IDE
+npm run desktop               # 启动 Electron 桌面版
+npm run desktop:lite          # 免安装桌面窗口
 ```
+
+桌面版与网页版共用同一份 `dist/yumi-ide.html`；页面通过 `window.yumiDesktop` 判断是否在桌面壳中，
+存在时文件操作走原生对话框，不存在时退回浏览器下载，因此两端行为一致、无需维护两套界面。
 
 ## 版本管理
 

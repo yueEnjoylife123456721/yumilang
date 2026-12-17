@@ -19,6 +19,7 @@
   const selEl = $('sel-example');
 
   const state = { name: '未命名.yumi', running: false, worker: null, dirty: false };
+  const DESKTOP = typeof window.yumiDesktop !== 'undefined' ? window.yumiDesktop : null;
 
   const WELCOME = `# 欢迎使用 YumiLang 1.1
 # 中文关键字，中英文符号都能用，回车即可运行
@@ -118,7 +119,8 @@
     const val = codeEl.value;
 
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); startRun(); return; }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); download(); return; }
+    if (e.key === 'F5') { e.preventDefault(); if (e.shiftKey) $('btn-stop').click(); else startRun(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); return; }
 
     if (e.key === 'Tab') {
       e.preventDefault();
@@ -277,7 +279,22 @@ self.onmessage = function (e) {
   });
 
   /* ---------------- 文件操作 ---------------- */
-  function download() {
+  async function save() {
+    if (DESKTOP) {
+      try {
+        const r = await DESKTOP.saveFile(state.name || '未命名.yumi', codeEl.value);
+        if (!r) return;
+        state.name = r.name;
+        $('fileName').textContent = r.name;
+        state.dirty = false;
+        $('dirtyFlag').textContent = '';
+        $('statRun').textContent = '已保存';
+        append(`已保存到 ${r.path}`, 'sys');
+      } catch (e) {
+        append(`保存失败：${e.message || e}`, 'err');
+      }
+      return;
+    }
     const blob = new Blob([codeEl.value], { type: 'text/plain;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -289,7 +306,23 @@ self.onmessage = function (e) {
     $('statRun').textContent = '已下载';
   }
 
-  $('btn-download').addEventListener('click', download);
+  async function openFromDisk() {
+    if (DESKTOP) {
+      try {
+        const r = await DESKTOP.openFile();
+        if (!r) return;
+        setCode(r.content, r.name);
+        clearConsole();
+        append(`已打开 ${r.path}`, 'sys');
+      } catch (e) {
+        append(`打开失败：${e.message || e}`, 'err');
+      }
+      return;
+    }
+    fileInput.click();
+  }
+
+  $('btn-download').addEventListener('click', save);
   $('btn-new').addEventListener('click', () => {
     if (codeEl.value.trim() && !confirm('新建会清空当前编辑区，确定吗？')) return;
     setCode(WELCOME, '未命名.yumi');
@@ -308,7 +341,7 @@ self.onmessage = function (e) {
     reader.readAsText(f, 'utf-8');
     fileInput.value = '';
   });
-  $('btn-open').addEventListener('click', () => fileInput.click());
+  $('btn-open').addEventListener('click', () => openFromDisk());
 
   /* ---------------- 示例 ---------------- */
   EXAMPLES.forEach((ex) => {
@@ -349,6 +382,27 @@ self.onmessage = function (e) {
     localStorage.setItem('yumi.theme', light ? 'light' : 'dark');
     $('btn-theme').textContent = light ? '☀️' : '🌙';
   });
+
+  /* ---------------- 桌面版桥接（Electron） ---------------- */
+  if (DESKTOP) {
+    $('btn-download').textContent = '保存';
+    const verEl = document.querySelector('.ver');
+    if (verEl) verEl.textContent = `v${DESKTOP.version || CORE.VERSION} · 桌面版`;
+    DESKTOP.onCommand((cmd, payload) => {
+      if (cmd === 'run') startRun();
+      else if (cmd === 'stop') $('btn-stop').click();
+      else if (cmd === 'new') $('btn-new').click();
+      else if (cmd === 'open') openFromDisk();
+      else if (cmd === 'save' || cmd === 'save-as') save();
+      else if (cmd === 'clear') clearConsole();
+      else if (cmd === 'help') document.querySelector('.tab[data-tab="help"]').click();
+      else if (cmd === 'open-content' && payload) {
+        setCode(payload.content, payload.name);
+        clearConsole();
+        append(`已打开 ${payload.path || payload.name}`, 'sys');
+      }
+    });
+  }
 
   /* ---------------- 初始化 ---------------- */
   const saved = localStorage.getItem('yumi.code');

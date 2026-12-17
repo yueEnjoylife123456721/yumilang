@@ -1,12 +1,12 @@
 {
   "name": "yumilang",
-  "version": "1.1.0",
-  "description": "YumiLang — 极简中文编程语言：对标 Python 的表达力，像 Scratch 一样简单，中英符号全兼容，一套核心多端复用",
+  "version": "1.2.0",
+  "description": "YumiLang — 极简中文编程语言：对标 Python 的表达力，像 Scratch 一样简单，中英符号全兼容，一套核心多端复用（命令行 / 网页 IDE / 桌面窗口）",
   "type": "module",
   "bin": {
     "yumi": "./bin/yumi.js"
   },
-  "main": "./src/core/index.js",
+  "main": "desktop/main.cjs",
   "exports": {
     ".": "./src/core/index.js",
     "./core": "./src/core/index.js"
@@ -14,13 +14,16 @@
   "scripts": {
     "test": "node --test tests/*.test.js",
     "ide": "node tools/serve.js",
-    "build": "node tools/build-ide.js"
+    "build": "node tools/build-ide.js",
+    "desktop": "electron desktop/main.cjs",
+    "desktop:lite": "node desktop/launch.js"
   },
   "keywords": [
     "yumilang",
     "chinese",
     "programming-language",
     "interpreter",
+    "desktop",
     "中文编程"
   ],
   "engines": {
@@ -30,10 +33,14 @@
   "files": [
     "bin",
     "src",
+    "desktop",
     "examples",
     "dist",
     "README.md",
     "CHANGELOG.md",
     "VERSION"
-  ]
+  ],
+  "devDependencies": {
+    "electron": "^45.8.1"
+  }
 }
