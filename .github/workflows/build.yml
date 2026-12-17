@@ -7,64 +7,74 @@ on:
   workflow_dispatch:
 
 jobs:
-  build:
-    name: ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: linux-x64
-            os: ubuntu-latest
-            binary: yumi
-            package: yumi-linux-x64.tar.gz
-          - name: windows-x64
-            os: windows-latest
-            binary: yumi.exe
-            package: yumi-windows-x64.zip
-          - name: macos-arm64
-            os: macos-latest
-            binary: yumi
-            package: yumi-macos-arm64.tar.gz
-
+  linux:
+    name: linux-x64
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-
       - name: 生成内嵌语言核心
         run: node tools/build-native-core.js
-
       - uses: dtolnay/rust-toolchain@stable
-
-      - name: 安装 Linux 图形依赖
-        if: runner.os == 'Linux'
+      - name: 安装图形依赖
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libgl1-mesa-dev libxkbcommon-dev libx11-dev libxi-dev libxcursor-dev libxrandr-dev
-
-      - name: 构建桌面版
+      - name: 构建
         run: cargo build --release --manifest-path native/Cargo.toml
-
-      - name: 打包（Linux / macOS）
-        if: runner.os != 'Windows'
-        run: |
-          cd native/target/release
-          tar czf "$GITHUB_WORKSPACE/${{ matrix.package }}" ${{ matrix.binary }}
-          cd "$GITHUB_WORKSPACE"
-
-      - name: 打包（Windows）
-        if: runner.os == 'Windows'
-        run: |
-          Compress-Archive -Path native/target/release/${{ matrix.binary }} -DestinationPath ${{ matrix.package }}
-
+      - name: 打包
+        run: tar czf yumi-linux-x64.tar.gz -C native/target/release yumi
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.name }}
-          path: ${{ matrix.package }}
+          name: linux-x64
+          path: yumi-linux-x64.tar.gz
+          if-no-files-found: error
+
+  windows:
+    name: windows-x64
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: 生成内嵌语言核心
+        run: node tools/build-native-core.js
+      - uses: dtolnay/rust-toolchain@stable
+      - name: 构建
+        run: cargo build --release --manifest-path native/Cargo.toml
+      - name: 打包
+        run: Compress-Archive -Path native/target/release/yumi.exe -DestinationPath yumi-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: yumi-windows-x64.zip
+          if-no-files-found: error
+
+  macos:
+    name: macos-arm64
+    runs-on: macos-latest
+    # macOS 运行器在部分账号下可能需要额外额度，失败或排队超时不影响其它平台发版
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: 生成内嵌语言核心
+        run: node tools/build-native-core.js
+      - uses: dtolnay/rust-toolchain@stable
+      - name: 构建
+        run: cargo build --release --manifest-path native/Cargo.toml
+      - name: 打包
+        run: tar czf yumi-macos-arm64.tar.gz -C native/target/release yumi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64
+          path: yumi-macos-arm64.tar.gz
           if-no-files-found: error
 
   test:
@@ -77,11 +87,11 @@ jobs:
           node-version: '20'
       - run: node --test tests/*.test.js
 
-  # 打标签（v1.4.0 这类）时，把三平台产物挂到 GitHub Release 的 Assets 里
+  # 打标签（v1.4.0 这类）时，把可执行文件挂到 GitHub Release 的 Assets 里
   release:
     name: 上传到 Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, test]
+    needs: [linux, windows, test]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -90,13 +100,9 @@ jobs:
         with:
           path: packages
           merge-multiple: true
-
       - name: 列出待上传文件
         run: ls -lh packages
-
       - uses: softprops/action-gh-release@v2
         with:
           files: packages/*
           fail_on_unmatched_files: true
-          generate_release_notes: true
-
