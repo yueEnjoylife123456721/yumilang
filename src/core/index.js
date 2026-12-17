@@ -31,6 +31,7 @@ export function run(source, opts = {}) {
     limit: opts.limit,
     args: opts.args,
     fs: opts.fs,
+    gui: opts.gui,
     exit: opts.exit,
     env: opts.env,
   });

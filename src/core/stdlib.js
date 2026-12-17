@@ -124,6 +124,39 @@ def(['报错', 'error', 'throw'], (args, ctx) => {
   throw runtimeError(args.length ? toStr(args[0]) : '程序主动中止', ctx.node);
 });
 
+// ---------- 窗口控件（需要桌面窗口环境，由命令行版注入） ----------
+const needGui = (ctx, name) => {
+  if (!ctx.gui) {
+    throw runtimeError(`「${name}」需要窗口环境`, ctx.node,
+      '窗口程序请用命令行运行：yumi 程序.yumi；网页 IDE 运行在浏览器沙箱里，无法创建系统窗口');
+  }
+  return ctx.gui;
+};
+
+const guiCreate = (name) => (args, ctx) => needGui(ctx, name).create(name, args, ctx);
+
+def(['窗口', 'window'], guiCreate('窗口'));
+def(['标签', 'label'], guiCreate('标签'));
+def(['按钮', 'button'], guiCreate('按钮'));
+def(['输入框', 'entry', 'inputbox'], guiCreate('输入框'));
+def(['多行文本', 'textarea'], guiCreate('多行文本'));
+def(['下拉框', 'select', 'combobox'], guiCreate('下拉框'));
+def(['勾选框', 'checkbox'], guiCreate('勾选框'));
+def(['滑块', 'slider'], guiCreate('滑块'));
+def(['进度条', 'progress'], guiCreate('进度条'));
+def(['画布', 'canvas'], guiCreate('画布'));
+def(['行', 'row'], guiCreate('行'));
+def(['列', 'column'], guiCreate('列'));
+def(['分割线', 'separator'], guiCreate('分割线'));
+
+def(['提示框', 'alert'], (args, ctx) => needGui(ctx, '提示框').dialog('alert', args, ctx));
+def(['确认框', 'confirm'], (args, ctx) => needGui(ctx, '确认框').dialog('confirm', args, ctx));
+def(['输入提示', 'ask'], (args, ctx) => needGui(ctx, '输入提示').dialog('prompt', args, ctx));
+def(['选择文件', 'open_file'], (args, ctx) => needGui(ctx, '选择文件').dialog('open', args, ctx));
+def(['保存文件', 'save_file'], (args, ctx) => needGui(ctx, '保存文件').dialog('save', args, ctx));
+def(['定时', 'every'], (args, ctx) => needGui(ctx, '定时').timer(args[0], args[1], true, ctx));
+def(['延时', 'later'], (args, ctx) => needGui(ctx, '延时').timer(args[0], args[1], false, ctx));
+
 // ---------- 模块 ----------
 const 数学 = moduleOf('数学', {
   圆周率: Math.PI,

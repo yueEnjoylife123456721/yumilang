@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { runSafe, VERSION, YumiError } from '../src/core/index.js';
+import { GuiRuntime } from '../src/cli/gui.js';
 
 const HELP = `YumiLang ${VERSION} · 中文编程语言
 
@@ -76,13 +77,19 @@ function makeFs(baseDir) {
 }
 
 function execute(source, file, args) {
+  const gui = new GuiRuntime();
   const result = runSafe(source, {
     output: (line) => process.stdout.write(`${line}\n`),
     input: makeSyncInput(),
     args,
     fs: makeFs(file ? path.dirname(path.resolve(file)) : process.cwd()),
+    gui,
     exit: (code) => process.exit(code),
   });
+  gui.dispose();
+  if (result.ok && gui.created > 0 && !gui.ran) {
+    process.stderr.write('💡 提示：窗口已经创建，但没有调用「窗口.运行()」，所以窗口不会显示\n');
+  }
   if (!result.ok) {
     const err = result.error;
     if (err instanceof YumiError) process.stderr.write(`${err.format(source, file || '<代码片段>')}\n`);

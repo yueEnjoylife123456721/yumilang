@@ -1,7 +1,7 @@
 {
   "name": "yumilang",
-  "version": "1.2.1",
-  "description": "YumiLang — 极简中文编程语言：对标 Python 的表达力，像 Scratch 一样简单，中英符号全兼容，一套核心多端复用（命令行 / 网页 IDE / 桌面窗口）",
+  "version": "1.3.0",
+  "description": "YumiLang — 极简中文编程语言：对标 Python 的表达力，像 Scratch 一样简单，中英符号全兼容，内置原生窗口能力，一套核心多端复用",
   "type": "module",
   "bin": {
     "yumi": "./bin/yumi.js"
@@ -34,6 +34,7 @@
     "bin",
     "src",
     "desktop",
+    "gui",
     "examples",
     "dist",
     "README.md",

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>YumiLang IDE · v1.2.1</title>
+<title>YumiLang IDE · v1.3.0</title>
 <style>:root {
   --bg: #0e1320;
   --bg-soft: #151d2e;
@@ -362,7 +362,7 @@ kbd {
   <div class="brand">
     <div class="logo">Y</div>
     <div class="brand-text">
-      <h1>YumiLang <span class="ver">v1.2.1</span></h1>
+      <h1>YumiLang <span class="ver">v1.3.0</span></h1>
       <p>中文编程 · 中英符号互通 · 一套代码多端复用</p>
     </div>
   </div>
@@ -462,6 +462,16 @@ kbd {
 打印 [1,2,3].映射((x) => x * 2)
 打印 [1,2,3,4].筛选((x) => x % 2 == 0)</pre>
 
+        <h3>窗口程序</h3>
+        <pre class="snippet">应用 是 窗口("标题", 460, 320)
+标签(应用, "文字")
+框 是 输入框(应用, "初始值")
+函数 打招呼()
+    提示框("你好，" + 框.内容)
+按钮(应用, "打招呼").点击(打招呼)
+应用.运行()</pre>
+        <p class="tip">窗口使用系统原生控件（不依赖浏览器内核），请在命令行运行：<code>yumi 程序.yumi</code>。网页版 IDE 受浏览器沙箱限制，无法创建系统窗口。</p>
+
         <h3>常用内置</h3>
         <pre class="snippet">打印 | 输入 | 长度 | 类型 | 数 | 字 | 列表 | 范围 | 求和 | 平均 | 最大 | 最小 | 四舍五入
 数学.平方根(9)  数学.圆周率  随机.整数(1, 100)  时间.现在()  文本.包含("abc", "b")</pre>
@@ -474,7 +484,7 @@ kbd {
   </section>
 </main>
 
-<script id="yumi-core" type="text/plain">/* YumiLang 1.2.1 · 核心已内联，无任何外部依赖 */
+<script id="yumi-core" type="text/plain">/* YumiLang 1.3.0 · 核心已内联，无任何外部依赖 */
 (function () {
 "use strict";
 // ==================== values.js ====================
@@ -1035,6 +1045,39 @@ def(['报错', 'error', 'throw'], (args, ctx) => {
   throw runtimeError(args.length ? toStr(args[0]) : '程序主动中止', ctx.node);
 });
 
+// ---------- 窗口控件（需要桌面窗口环境，由命令行版注入） ----------
+const needGui = (ctx, name) => {
+  if (!ctx.gui) {
+    throw runtimeError(`「${name}」需要窗口环境`, ctx.node,
+      '窗口程序请用命令行运行：yumi 程序.yumi；网页 IDE 运行在浏览器沙箱里，无法创建系统窗口');
+  }
+  return ctx.gui;
+};
+
+const guiCreate = (name) => (args, ctx) => needGui(ctx, name).create(name, args, ctx);
+
+def(['窗口', 'window'], guiCreate('窗口'));
+def(['标签', 'label'], guiCreate('标签'));
+def(['按钮', 'button'], guiCreate('按钮'));
+def(['输入框', 'entry', 'inputbox'], guiCreate('输入框'));
+def(['多行文本', 'textarea'], guiCreate('多行文本'));
+def(['下拉框', 'select', 'combobox'], guiCreate('下拉框'));
+def(['勾选框', 'checkbox'], guiCreate('勾选框'));
+def(['滑块', 'slider'], guiCreate('滑块'));
+def(['进度条', 'progress'], guiCreate('进度条'));
+def(['画布', 'canvas'], guiCreate('画布'));
+def(['行', 'row'], guiCreate('行'));
+def(['列', 'column'], guiCreate('列'));
+def(['分割线', 'separator'], guiCreate('分割线'));
+
+def(['提示框', 'alert'], (args, ctx) => needGui(ctx, '提示框').dialog('alert', args, ctx));
+def(['确认框', 'confirm'], (args, ctx) => needGui(ctx, '确认框').dialog('confirm', args, ctx));
+def(['输入提示', 'ask'], (args, ctx) => needGui(ctx, '输入提示').dialog('prompt', args, ctx));
+def(['选择文件', 'open_file'], (args, ctx) => needGui(ctx, '选择文件').dialog('open', args, ctx));
+def(['保存文件', 'save_file'], (args, ctx) => needGui(ctx, '保存文件').dialog('save', args, ctx));
+def(['定时', 'every'], (args, ctx) => needGui(ctx, '定时').timer(args[0], args[1], true, ctx));
+def(['延时', 'later'], (args, ctx) => needGui(ctx, '延时').timer(args[0], args[1], false, ctx));
+
 // ---------- 模块 ----------
 const 数学 = moduleOf('数学', {
   圆周率: Math.PI,
@@ -1375,6 +1418,7 @@ class Interpreter {
     this.limit = opts.limit ?? 8000000;
     this.args = opts.args || [];
     this.fs = opts.fs || null;
+    this.gui = opts.gui || null;
     this.exit = opts.exit || null;
     this.envVars = opts.env || null;
     this.steps = 0;
@@ -1511,7 +1555,7 @@ class Interpreter {
 
   readTarget(target, env) {
     if (target.kind === 'Ident') return env.get(target.name, target);
-    if (target.kind === 'Member') return this.getMember(this.evalExpr(target.object, env), target.name, target);
+    if (target.kind === 'Member') return this.memberOf(this.evalExpr(target.object, env), target.name, target);
     if (target.kind === 'Index') {
       return this.indexGet(this.evalExpr(target.object, env), this.evalExpr(target.index, env), target);
     }
@@ -1522,6 +1566,7 @@ class Interpreter {
     if (target.kind === 'Ident') { env.set(target.name, value, target); return; }
     if (target.kind === 'Member') {
       const obj = this.evalExpr(target.object, env);
+      if (obj && obj.__gui) { obj.__set(target.name, value); return; }
       if (!isDict(obj)) throw runtimeError(`只有字典才能设置属性，${typeName(obj)}不行`, node, '可以先用 { } 创建一个字典');
       obj[target.name] = value;
       return;
@@ -1577,7 +1622,7 @@ class Interpreter {
         const r = this.evalExpr(node.right, env);
         return this.binary(node.op, l, r, node);
       }
-      case 'Member': return this.getMember(this.evalExpr(node.object, env), node.name, node);
+      case 'Member': return this.memberOf(this.evalExpr(node.object, env), node.name, node);
       case 'Index': return this.indexGet(this.evalExpr(node.object, env), this.evalExpr(node.index, env), node);
       case 'Call': return this.evalCall(node, env);
       case 'Lambda':
@@ -1592,7 +1637,7 @@ class Interpreter {
     let fn;
     if (callee.kind === 'Member') {
       const obj = this.evalExpr(callee.object, env);
-      fn = this.getMember(obj, callee.name, callee);
+      fn = this.memberOf(obj, callee.name, callee);
     } else {
       fn = this.evalExpr(callee, env);
     }
@@ -1638,11 +1683,26 @@ class Interpreter {
       input: this.input,
       args: this.args,
       fs: this.fs,
+      gui: this.gui,
       exit: this.exit,
       env: this.envVars,
       node,
       interpreter: this,
     };
+  }
+
+  // 取成员：窗口控件走 GUI 运行时，其余走内置规则
+  memberOf(obj, name, node) {
+    if (obj && obj.__gui) {
+      try {
+        const r = obj.__resolve(name);
+        return r && r.fn ? r.fn : r.value;
+      } catch (e) {
+        if (e && e.line === null) { e.line = node ? node.line : null; e.col = node ? node.col : null; }
+        throw e;
+      }
+    }
+    return this.getMember(obj, name, node);
   }
 
   getMember(obj, name, node) {
@@ -2185,9 +2245,8 @@ class Parser {
     if (nx.type === 'kw') return ['真', '假', '空', '非', '函数'].includes(nx.value);
     if (nx.type === 'ident') return true;
     if (nx.type === 'op') {
-      if (nx.value === '(') return true;
-      if (nx.value === '[' || nx.value === '{') {
-        // 紧贴着的 [ 是索引，隔开的 [ 是参数
+      if (nx.value === '(' || nx.value === '[' || nx.value === '{') {
+        // 紧贴着写的是调用/索引；隔开写的是「无括号调用的参数」
         const endCol = cur.col + String(cur.raw ?? cur.value).length;
         return nx.col > endCol;
       }
@@ -2341,6 +2400,10 @@ class Parser {
         this.next();
         const params = this.parseParams();
         if (this.isKw('得') || this.isOp('=>')) this.next();
+        else if (this.peek().type === 'nl' || this.peek().type === 'indent') {
+          throw syntaxError('匿名函数只能写单行表达式', this.peek(),
+            '多行回调请先定义具名函数，例如：函数 点我() … 然后写 按钮.点击(点我)');
+        }
         const body = this.parseExpression();
         return { kind: 'Lambda', params, body, line: t.line, col: t.col };
       }
@@ -2468,6 +2531,7 @@ function run(source, opts = {}) {
     limit: opts.limit,
     args: opts.args,
     fs: opts.fs,
+    gui: opts.gui,
     exit: opts.exit,
     env: opts.env,
   });
@@ -2487,7 +2551,7 @@ function runSafe(source, opts = {}) {
 
 self.__YUMI_CORE__ = { run, runSafe, tokenize, parse, VERSION, LANG, KEYWORDS, Interpreter, Env, YumiError, toStr };
 })();</script>
-<script id="yumi-examples" type="application/json">[{"name":"01-你好世界.yumi","code":"# 你好，世界 —— YumiLang 最短程序\n打印 \"你好，世界！\"\n\n名字 是 \"小羽\"\n打印 \"很高兴认识你，{名字}！这是第 {1 + 1} 行代码。\"\n"},{"name":"02-猜数字.yumi","code":"# 猜数字：输入 + 循环 + 判断\n答案 是 随机.整数(1, 100)\n次数 是 0\n\n当 真\n    猜 是 数(输入(\"猜一个 1 到 100 的数字：\"))\n    次数 += 1\n    若 猜 等于 答案 则\n        打印 \"猜对啦！你用了 {次数} 次。\"\n        跳出\n    否则若 猜 < 答案 则\n        打印 \"小了一点\"\n    否则\n        打印 \"大了一点\"\n"},{"name":"03-乘法表.yumi","code":"# 九九乘法表：双重循环\n重复 9 次\n    i 是 1\n    # 用 当 循环构造内层\n    第几 是 0\n    遍历 行 于 范围(1, 10)\n        第几 += 1\n        打印 \"{行}×{第几}={行 * 第几}\"\n\n# 更短的写法\n遍历 行 于 范围(1, 4)\n    一行 是 \"\"\n    遍历 列 于 范围(1, 行 + 1)\n        一行 += \"{列}×{行}={行 * 列} \"\n    打印 一行\n"},{"name":"04-成绩统计.yumi","code":"# 成绩统计：列表、字典、方法链\n成绩 是 [88, 92, 57, 76, 93, 61]\n\n打印 \"全部：\", 成绩\n打印 \"人数：\", 成绩.长度\n打印 \"平均：\", 四舍五入(平均(成绩), 1)\n打印 \"最高：\", 最大(成绩), \" 最低：\", 最小(成绩)\n打印 \"及格：\", 成绩.筛选((分) => 分 >= 60)\n打印 \"不及格人数：\", 成绩.筛选((分) => 分 < 60).长度\n打印 \"加分后：\", 成绩.映射((分) => 分 + 5)\n\n成绩.排序(真)\n打印 \"从高到低：\", 成绩\n\n排名 是 {}\n遍历 分 于 成绩\n    等第 是 分 >= 90 ? \"A\" : 分 >= 80 ? \"B\" : 分 >= 60 ? \"C\" : \"D\"\n    排名[等第] 是 (排名.有(等第) ? 排名[等第] : 0) + 1\n打印 \"等第分布：\", 排名\n"},{"name":"05-星星金字塔.yumi","code":"# 星星金字塔：文本重复 + 循环\n层数 是 6\n遍历 层 于 范围(1, 层数 + 1)\n    空白 是 \" \".重复(层数 - 层)\n    星星 是 \"*\".重复(层 * 2 - 1)\n    打印 空白 + 星星\n\n打印 \"\"\n\n# 倒三角\n当前 是 层数\n重复 层数 次\n    打印 \"*\".重复(当前 * 2 - 1)\n    当前 -= 1\n"},{"name":"06-斐波那契.yumi","code":"# 斐波那契：函数、递归、缓存\n缓存 是 {}\n\n函数 斐波那契(n)\n    若 n < 2 则 返回 n\n    键 是 字(n)\n    若 缓存.有(键) 则 返回 缓存[键]\n    结果 是 斐波那契(n - 1) + 斐波那契(n - 2)\n    缓存[键] 是 结果\n    返回 结果\n\n遍历 i 于 范围(0, 15)\n    打印 \"F({i}) = {斐波那契(i)}\"\n\n# 迭代版：更快\n函数 斐波那契快(n)\n    a 是 0\n    b 是 1\n    重复 n 次\n        临时 是 a + b\n        a 是 b\n        b 是 临时\n    返回 a\n\n打印 \"快版 F(50) =\", 斐波那契快(50)\n"},{"name":"07-English-Style.yumi","code":"# 英文写法：同一套语言，关键字可以用英文\nlet fruits = [\"apple\", \"banana\", \"cherry\"]\nprint \"一共有\", len(fruits), \"种水果\"\n\nfor f in fruits\n    print f, \"长度\", f.长度\n\ndef greet(name, greeting = \"Hello\")\n    return greeting + \", \" + name + \"!\"\n\nprint greet(\"Yumi\")\nprint greet(\"Yumi\", \"你好\")\n\nif fruits.长度 > 2 {\n    print \"水果很多\"\n} else {\n    print \"水果不够\"\n}\n"},{"name":"08-全角符号.yumi","code":"# 全角 / 中文符号：写起来像中文句子\n名字 ＝ \"小羽\"\n打印（\"你好，\" ＋ 名字 ＋ \"！\"）\n打印 \"圆周率约等于\"，３．１４。\n\n若 长度(名字) 大于 ０ 则 打印 \"名字不为空\"\n否则 打印 \"名字是空的\"\n\n分数 ＝ ９２\n打印 分数 ＞＝ ９０ ？ \"优秀\" ： \"继续努力\"\n\n# 一句话里混着中英标点也完全没问题\n打印 \"Mixed, 符号；也没问题。\"\n\n# 全角括号、全角逗号、句号结尾都能用\n数值们 ＝ 【１，２，３】\n遍历 值 于 数值们\n    打印 \"值＝\"， 值。\n"}]</script>
+<script id="yumi-examples" type="application/json">[{"name":"01-你好世界.yumi","code":"# 你好，世界 —— YumiLang 最短程序\n打印 \"你好，世界！\"\n\n名字 是 \"小羽\"\n打印 \"很高兴认识你，{名字}！这是第 {1 + 1} 行代码。\"\n"},{"name":"02-猜数字.yumi","code":"# 猜数字：输入 + 循环 + 判断\n答案 是 随机.整数(1, 100)\n次数 是 0\n\n当 真\n    猜 是 数(输入(\"猜一个 1 到 100 的数字：\"))\n    次数 += 1\n    若 猜 等于 答案 则\n        打印 \"猜对啦！你用了 {次数} 次。\"\n        跳出\n    否则若 猜 < 答案 则\n        打印 \"小了一点\"\n    否则\n        打印 \"大了一点\"\n"},{"name":"03-乘法表.yumi","code":"# 九九乘法表：双重循环\n重复 9 次\n    i 是 1\n    # 用 当 循环构造内层\n    第几 是 0\n    遍历 行 于 范围(1, 10)\n        第几 += 1\n        打印 \"{行}×{第几}={行 * 第几}\"\n\n# 更短的写法\n遍历 行 于 范围(1, 4)\n    一行 是 \"\"\n    遍历 列 于 范围(1, 行 + 1)\n        一行 += \"{列}×{行}={行 * 列} \"\n    打印 一行\n"},{"name":"04-成绩统计.yumi","code":"# 成绩统计：列表、字典、方法链\n成绩 是 [88, 92, 57, 76, 93, 61]\n\n打印 \"全部：\", 成绩\n打印 \"人数：\", 成绩.长度\n打印 \"平均：\", 四舍五入(平均(成绩), 1)\n打印 \"最高：\", 最大(成绩), \" 最低：\", 最小(成绩)\n打印 \"及格：\", 成绩.筛选((分) => 分 >= 60)\n打印 \"不及格人数：\", 成绩.筛选((分) => 分 < 60).长度\n打印 \"加分后：\", 成绩.映射((分) => 分 + 5)\n\n成绩.排序(真)\n打印 \"从高到低：\", 成绩\n\n排名 是 {}\n遍历 分 于 成绩\n    等第 是 分 >= 90 ? \"A\" : 分 >= 80 ? \"B\" : 分 >= 60 ? \"C\" : \"D\"\n    排名[等第] 是 (排名.有(等第) ? 排名[等第] : 0) + 1\n打印 \"等第分布：\", 排名\n"},{"name":"05-星星金字塔.yumi","code":"# 星星金字塔：文本重复 + 循环\n层数 是 6\n遍历 层 于 范围(1, 层数 + 1)\n    空白 是 \" \".重复(层数 - 层)\n    星星 是 \"*\".重复(层 * 2 - 1)\n    打印 空白 + 星星\n\n打印 \"\"\n\n# 倒三角\n当前 是 层数\n重复 层数 次\n    打印 \"*\".重复(当前 * 2 - 1)\n    当前 -= 1\n"},{"name":"06-斐波那契.yumi","code":"# 斐波那契：函数、递归、缓存\n缓存 是 {}\n\n函数 斐波那契(n)\n    若 n < 2 则 返回 n\n    键 是 字(n)\n    若 缓存.有(键) 则 返回 缓存[键]\n    结果 是 斐波那契(n - 1) + 斐波那契(n - 2)\n    缓存[键] 是 结果\n    返回 结果\n\n遍历 i 于 范围(0, 15)\n    打印 \"F({i}) = {斐波那契(i)}\"\n\n# 迭代版：更快\n函数 斐波那契快(n)\n    a 是 0\n    b 是 1\n    重复 n 次\n        临时 是 a + b\n        a 是 b\n        b 是 临时\n    返回 a\n\n打印 \"快版 F(50) =\", 斐波那契快(50)\n"},{"name":"07-English-Style.yumi","code":"# 英文写法：同一套语言，关键字可以用英文\nlet fruits = [\"apple\", \"banana\", \"cherry\"]\nprint \"一共有\", len(fruits), \"种水果\"\n\nfor f in fruits\n    print f, \"长度\", f.长度\n\ndef greet(name, greeting = \"Hello\")\n    return greeting + \", \" + name + \"!\"\n\nprint greet(\"Yumi\")\nprint greet(\"Yumi\", \"你好\")\n\nif fruits.长度 > 2 {\n    print \"水果很多\"\n} else {\n    print \"水果不够\"\n}\n"},{"name":"08-全角符号.yumi","code":"# 全角 / 中文符号：写起来像中文句子\n名字 ＝ \"小羽\"\n打印（\"你好，\" ＋ 名字 ＋ \"！\"）\n打印 \"圆周率约等于\"，３．１４。\n\n若 长度(名字) 大于 ０ 则 打印 \"名字不为空\"\n否则 打印 \"名字是空的\"\n\n分数 ＝ ９２\n打印 分数 ＞＝ ９０ ？ \"优秀\" ： \"继续努力\"\n\n# 一句话里混着中英标点也完全没问题\n打印 \"Mixed, 符号；也没问题。\"\n\n# 全角括号、全角逗号、句号结尾都能用\n数值们 ＝ 【１，２，３】\n遍历 值 于 数值们\n    打印 \"值＝\"， 值。\n"},{"name":"09-窗口问候.yumi","code":"# 第一个窗口程序：系统原生控件，不依赖浏览器内核\n应用 是 窗口(\"YumiLang 窗口示例\", 480, 330)\n\n标题 是 标签(应用, \"请输入你的名字：\")\n标题.字号 是 13\n\n名字框 是 输入框(应用, \"小羽\")\n\n函数 打招呼()\n    名字 是 名字框.内容\n    若 名字 == \"\" 则\n        提示框(\"名字不能为空\", \"提示\")\n        返回\n    提示框(\"你好，\" + 名字 + \"！\", \"来自 YumiLang 的问候\")\n\n按钮(应用, \"打招呼\").点击(打招呼)\n分割线(应用)\n标签(应用, \"点按钮试试；关掉窗口即结束程序。\")\n\n应用.运行()\n"},{"name":"10-计数器.yumi","code":"# 计数器：按钮 + 进度条 + 定时器\n应用 是 窗口(\"计数器\", 420, 340)\n\n计数 是 0\n数字 是 标签(应用, \"0\")\n数字.字号 是 32\n\n进度 是 进度条(应用, 100)\n\n函数 刷新()\n    数字.文字 是 \"点了几下：\" + 字(计数)\n    进度.值 是 计数 % 101\n\n函数 加一()\n    计数 += 1\n    刷新()\n\n函数 清零()\n    计数 是 0\n    刷新()\n\n按钮(应用, \"加一\").点击(加一)\n按钮(应用, \"清零\").点击(清零)\n\n# 每 200 毫秒自动刷新一次，演示定时器\n定时(200, 刷新)\n\n应用.运行()\n"},{"name":"11-画板.yumi","code":"# 画板：画布 + 鼠标点击事件\n应用 是 窗口(\"画板\", 470, 430)\n\n布 是 画布(应用, 420, 320, \"#fffdf5\")\n布.画文字(10, 8, \"在白色区域点一下，画一个圆\", 11, \"#8a94a6\")\n\n函数 画点(事件)\n    颜色 是 随机.选择([\"#ff5c8a\", \"#2bb3a3\", \"#4b7bec\", \"#f5a623\"])\n    布.画圆(事件.x, 事件.y, 10, 颜色, 颜色)\n\n函数 清理()\n    布.清除()\n    布.画文字(10, 8, \"在白色区域点一下，画一个圆\", 11, \"#8a94a6\")\n\n布.点击(画点)\n按钮(应用, \"清空\").点击(清理)\n\n应用.运行()\n"}]</script>
 <script id="yumi-app">/* YumiLang IDE 前端逻辑（与核心解耦，通过 self.__YUMI_CORE__ 调用解释器） */
 (function () {
   const coreSrc = document.getElementById('yumi-core').textContent;

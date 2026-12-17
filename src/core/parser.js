@@ -399,9 +399,8 @@ class Parser {
     if (nx.type === 'kw') return ['真', '假', '空', '非', '函数'].includes(nx.value);
     if (nx.type === 'ident') return true;
     if (nx.type === 'op') {
-      if (nx.value === '(') return true;
-      if (nx.value === '[' || nx.value === '{') {
-        // 紧贴着的 [ 是索引，隔开的 [ 是参数
+      if (nx.value === '(' || nx.value === '[' || nx.value === '{') {
+        // 紧贴着写的是调用/索引；隔开写的是「无括号调用的参数」
         const endCol = cur.col + String(cur.raw ?? cur.value).length;
         return nx.col > endCol;
       }
@@ -555,6 +554,10 @@ class Parser {
         this.next();
         const params = this.parseParams();
         if (this.isKw('得') || this.isOp('=>')) this.next();
+        else if (this.peek().type === 'nl' || this.peek().type === 'indent') {
+          throw syntaxError('匿名函数只能写单行表达式', this.peek(),
+            '多行回调请先定义具名函数，例如：函数 点我() … 然后写 按钮.点击(点我)');
+        }
         const body = this.parseExpression();
         return { kind: 'Lambda', params, body, line: t.line, col: t.col };
       }

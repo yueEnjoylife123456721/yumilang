@@ -54,6 +54,7 @@ export class Interpreter {
     this.limit = opts.limit ?? 8000000;
     this.args = opts.args || [];
     this.fs = opts.fs || null;
+    this.gui = opts.gui || null;
     this.exit = opts.exit || null;
     this.envVars = opts.env || null;
     this.steps = 0;
@@ -190,7 +191,7 @@ export class Interpreter {
 
   readTarget(target, env) {
     if (target.kind === 'Ident') return env.get(target.name, target);
-    if (target.kind === 'Member') return this.getMember(this.evalExpr(target.object, env), target.name, target);
+    if (target.kind === 'Member') return this.memberOf(this.evalExpr(target.object, env), target.name, target);
     if (target.kind === 'Index') {
       return this.indexGet(this.evalExpr(target.object, env), this.evalExpr(target.index, env), target);
     }
@@ -201,6 +202,7 @@ export class Interpreter {
     if (target.kind === 'Ident') { env.set(target.name, value, target); return; }
     if (target.kind === 'Member') {
       const obj = this.evalExpr(target.object, env);
+      if (obj && obj.__gui) { obj.__set(target.name, value); return; }
       if (!isDict(obj)) throw runtimeError(`只有字典才能设置属性，${typeName(obj)}不行`, node, '可以先用 { } 创建一个字典');
       obj[target.name] = value;
       return;
@@ -256,7 +258,7 @@ export class Interpreter {
         const r = this.evalExpr(node.right, env);
         return this.binary(node.op, l, r, node);
       }
-      case 'Member': return this.getMember(this.evalExpr(node.object, env), node.name, node);
+      case 'Member': return this.memberOf(this.evalExpr(node.object, env), node.name, node);
       case 'Index': return this.indexGet(this.evalExpr(node.object, env), this.evalExpr(node.index, env), node);
       case 'Call': return this.evalCall(node, env);
       case 'Lambda':
@@ -271,7 +273,7 @@ export class Interpreter {
     let fn;
     if (callee.kind === 'Member') {
       const obj = this.evalExpr(callee.object, env);
-      fn = this.getMember(obj, callee.name, callee);
+      fn = this.memberOf(obj, callee.name, callee);
     } else {
       fn = this.evalExpr(callee, env);
     }
@@ -317,11 +319,26 @@ export class Interpreter {
       input: this.input,
       args: this.args,
       fs: this.fs,
+      gui: this.gui,
       exit: this.exit,
       env: this.envVars,
       node,
       interpreter: this,
     };
+  }
+
+  // 取成员：窗口控件走 GUI 运行时，其余走内置规则
+  memberOf(obj, name, node) {
+    if (obj && obj.__gui) {
+      try {
+        const r = obj.__resolve(name);
+        return r && r.fn ? r.fn : r.value;
+      } catch (e) {
+        if (e && e.line === null) { e.line = node ? node.line : null; e.col = node ? node.col : null; }
+        throw e;
+      }
+    }
+    return this.getMember(obj, name, node);
   }
 
   getMember(obj, name, node) {
