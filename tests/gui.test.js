@@ -1,8 +1,25 @@
-// 窗口控件测试：使用窗口宿主的 --mock 模式，不需要图形界面
+// 窗口控件测试：覆盖的是已弃用的 Python tkinter 宿主（src/cli/gui.js）
+// 用宿主的 --mock 模式跑，不需要图形界面；机器上没有 Python + tkinter 时自动跳过，
+// 保证在没有 Python 的 CI 环境里不会误报失败。
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { runSafe } from '../src/core/index.js';
 import { GuiRuntime } from '../src/cli/gui.js';
+
+const hasTk = (() => {
+  for (const cmd of ['python3', 'python']) {
+    try {
+      const r = spawnSync(cmd, ['-c', 'import tkinter'], { stdio: 'ignore', timeout: 5000 });
+      if (r.status === 0) return true;
+    } catch {
+      /* 继续尝试下一个 */
+    }
+  }
+  return false;
+})();
+
+const uiTest = hasTk ? test : test.skip;
 
 function execGui(src) {
   const out = [];
@@ -13,7 +30,7 @@ function execGui(src) {
   return out.join('\n');
 }
 
-test('窗口控件 + 按钮回调', () => {
+uiTest('窗口控件 + 按钮回调', () => {
   const out = execGui(`应用 是 窗口("测试", 400, 300)
 标签(应用, "你好")
 函数 点我()
@@ -23,7 +40,7 @@ test('窗口控件 + 按钮回调', () => {
   assert.match(out, /被点击了/);
 });
 
-test('输入框内容读写', () => {
+uiTest('输入框内容读写', () => {
   assert.equal(execGui(`应用 是 窗口("t")
 框 是 输入框(应用, "初始")
 框.内容 是 "改过了"
@@ -31,7 +48,7 @@ test('输入框内容读写', () => {
 应用.运行()`), '改过了');
 });
 
-test('勾选框与进度条属性', () => {
+uiTest('勾选框与进度条属性', () => {
   const out = execGui(`应用 是 窗口("t")
 p 是 进度条(应用, 100)
 p.值 是 42
@@ -42,7 +59,7 @@ c.选中 是 真
   assert.equal(out, '真');
 });
 
-test('画布方法可调用', () => {
+uiTest('画布方法可调用', () => {
   const out = execGui(`应用 是 窗口("t")
 布 是 画布(应用, 200, 120)
 布.画线(0, 0, 10, 10, "#ff0000", 2)
@@ -55,13 +72,13 @@ test('画布方法可调用', () => {
   assert.equal(out, '画布 OK');
 });
 
-test('没有窗口环境时给出中文提示', () => {
+uiTest('没有窗口环境时给出中文提示', () => {
   const r = runSafe('窗口("a")', { output: () => {} });
   assert.equal(r.ok, false);
   assert.match(r.error.message, /窗口环境/);
 });
 
-test('匿名多行函数给出可操作提示', () => {
+uiTest('匿名多行函数给出可操作提示', () => {
   const r = runSafe('按钮(窗口("a"), "x").点击(函数()\n    打印 1)\n', { output: () => {} });
   assert.equal(r.ok, false);
   assert.match(`${r.error.message}${r.error.hint}`, /具名函数|单表达式/);
