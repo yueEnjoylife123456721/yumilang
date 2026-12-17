@@ -1,0 +1,18 @@
+# 英文写法：同一套语言，关键字可以用英文
+let fruits = ["apple", "banana", "cherry"]
+print "一共有", len(fruits), "种水果"
+
+for f in fruits
+    print f, "长度", f.长度
+
+def greet(name, greeting = "Hello")
+    return greeting + ", " + name + "!"
+
+print greet("Yumi")
+print greet("Yumi", "你好")
+
+if fruits.长度 > 2 {
+    print "水果很多"
+} else {
+    print "水果不够"
+}

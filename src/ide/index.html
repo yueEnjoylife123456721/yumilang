@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YumiLang IDE · v1.1.0</title>
+<style>/*{{CSS}}*/</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">羽</div>
+    <div class="brand-text">
+      <h1>YumiLang <span class="ver">v1.1.0</span></h1>
+      <p>中文编程 · 中英符号互通 · 一套代码多端复用</p>
+    </div>
+  </div>
+  <div class="actions">
+    <button id="btn-run" class="btn primary">▶ 运行<kbd>Ctrl↵</kbd></button>
+    <button id="btn-stop" class="btn danger" disabled>■ 停止</button>
+    <span class="sep"></span>
+    <button id="btn-new" class="btn">新建</button>
+    <button id="btn-open" class="btn">打开</button>
+    <button id="btn-download" class="btn">下载</button>
+    <select id="sel-example" class="btn select" title="载入示例">
+      <option value="">示例程序…</option>
+    </select>
+    <button id="btn-theme" class="btn icon" title="切换主题">🌙</button>
+  </div>
+</header>
+
+<main class="workspace">
+  <section class="pane editor-pane">
+    <div class="pane-head">
+      <span class="chip" id="fileName">未命名.yumi</span>
+      <span class="muted" id="dirtyFlag"></span>
+      <span class="spacer"></span>
+      <span class="muted">缩进 4 空格 · 自动保存</span>
+    </div>
+    <div class="editor" id="editorBox">
+      <div class="gutter" id="gutter">1</div>
+      <div class="code-wrap">
+        <pre class="hl" id="hl" aria-hidden="true"><code></code></pre>
+        <textarea id="code" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+      </div>
+    </div>
+    <div class="statusbar">
+      <span id="statPos">第 1 行，第 1 列</span>
+      <span id="statInfo">0 字符</span>
+      <span class="spacer"></span>
+      <span id="statRun">就绪</span>
+    </div>
+  </section>
+
+  <section class="pane output-pane">
+    <div class="tabs">
+      <button class="tab active" data-tab="out">输出</button>
+      <button class="tab" data-tab="in">程序输入</button>
+      <button class="tab" data-tab="help">语法速查</button>
+      <span class="spacer"></span>
+      <button class="btn tiny" id="btn-clear">清空</button>
+    </div>
+    <div class="tab-body" id="tab-out">
+      <pre class="console" id="out"><span class="hint">点击「运行」或按 Ctrl+Enter 执行代码，结果会显示在这里。</span></pre>
+    </div>
+    <div class="tab-body hidden" id="tab-in">
+      <p class="tip">程序里每次调用 <code>输入()</code> 会按顺序读取这里的一行内容。</p>
+      <textarea id="inputs" placeholder="第一行输入&#10;第二行输入"></textarea>
+    </div>
+    <div class="tab-body hidden" id="tab-help">
+      <div class="cheat">
+        <h3>最简上手</h3>
+        <pre class="snippet">打印 "你好，世界！"
+名字 是 "小羽"
+打印 "你好，{名字}！"</pre>
+
+        <h3>变量与运算</h3>
+        <pre class="snippet">设 年龄 为 18        # 也可以写：年龄 是 18 / let 年龄 = 18
+常 PI 为 3.14159
+打印 1 + 2 * 3, 7 // 2, 7 % 2, 2 ** 10
+打印 真 且 假, 非 假, 1 > 0 ? "正" : "负"</pre>
+
+        <h3>判断与循环</h3>
+        <pre class="snippet">若 分数 >= 90 则 打印 "优秀"
+否则若 分数 >= 60 则 打印 "及格"
+否则 打印 "加油"
+
+重复 3 次
+    打印 "循环"
+
+当 条件
+    ...
+
+遍历 项 于 [1, 2, 3]
+    打印 项</pre>
+
+        <h3>函数</h3>
+        <pre class="snippet">函数 平方(n) 得 n * n          # 一行写法
+函数 问候(名字)
+    返回 "你好，" + 名字
+双倍 是 (x) => x * 2            # 匿名函数</pre>
+
+        <h3>数据</h3>
+        <pre class="snippet">列表1 是 [3, 1, 2]
+列表1.排序(); 列表1.添加(9)
+打印 列表1[0], 列表1[-1], 列表1.长度
+
+人 是 { 名字: "小明", 年龄: 18 }
+打印 人.名字, 人["年龄"], 人.键()
+
+打印 [1,2,3].映射((x) => x * 2)
+打印 [1,2,3,4].筛选((x) => x % 2 == 0)</pre>
+
+        <h3>常用内置</h3>
+        <pre class="snippet">打印 | 输入 | 长度 | 类型 | 数 | 字 | 列表 | 范围 | 求和 | 平均 | 最大 | 最小 | 四舍五入
+数学.平方根(9)  数学.圆周率  随机.整数(1, 100)  时间.现在()  文本.包含("abc", "b")</pre>
+
+        <h3>符号兼容</h3>
+        <p class="tip">中英文标点等价：<code>，</code>＝<code>,</code>　<code>：</code>＝<code>:</code>　<code>（</code>＝<code>(</code>　<code>。；</code>＝换行　<code>＝</code>＝<code>=</code>　<code>＋</code>＝<code>+</code>　<code>＞</code>＝<code>&gt;</code>　<code>！</code>＝<code>!</code>。全角数字与字母同样可以用。</p>
+        <p class="tip">注释用 <code>#</code>；一行多条语句用 <code>；</code> 或 <code>;</code> 分隔；语句块用缩进或 <code>{ }</code> 都可以。</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script id="yumi-core" type="text/plain">/*{{CORE}}*/</script>
+<script id="yumi-examples" type="application/json">{{EXAMPLES}}</script>
+<script id="yumi-app">/*{{APP}}*/</script>
+</body>
+</html>
