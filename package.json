@@ -1,6 +1,6 @@
 {
   "name": "yumilang",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "YumiLang — 极简中文编程语言：对标 Python 的表达力，像 Scratch 一样简单，中英符号全兼容，一套核心多端复用（命令行 / 网页 IDE / 桌面窗口）",
   "type": "module",
   "bin": {

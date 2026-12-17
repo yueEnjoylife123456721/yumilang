@@ -3,7 +3,7 @@
 > 一门对标 Python、像 Scratch 一样好上手的中文编程语言。
 > 中文关键字，中英文符号全兼容，一套核心代码多端复用。
 
-当前版本：**v1.2.0**（见 [VERSION](file:///workspace/VERSION) 与 [CHANGELOG](file:///workspace/CHANGELOG.md)）
+当前版本：**v1.2.1**（见 [VERSION](file:///workspace/VERSION) 与 [CHANGELOG](file:///workspace/CHANGELOG.md)）
 
 ```yumi
 # 你好，世界

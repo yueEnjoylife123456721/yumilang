@@ -242,7 +242,15 @@ self.onmessage = function (e) {
     $('statRun').textContent = '运行中…';
     const blob = new Blob([coreSrc, '\n', HARNESS], { type: 'text/javascript' });
     const url = URL.createObjectURL(blob);
-    const worker = new Worker(url);
+    let worker;
+    try {
+      worker = new Worker(url);
+    } catch (e) {
+      // 某些环境（如 file:// 页面、严格 CSP）不允许 Blob Worker，退回主线程执行
+      URL.revokeObjectURL(url);
+      runOnMain(source);
+      return;
+    }
     state.worker = worker;
     URL.revokeObjectURL(url);
 
@@ -263,6 +271,29 @@ self.onmessage = function (e) {
       finish();
     };
     worker.postMessage({ type: 'run', code: source, inputs: inputEl.value.split('\n'), limit: 8000000 });
+  }
+
+  function runOnMain(source) {
+    const t0 = Date.now();
+    try {
+      const r = CORE.runSafe(source, {
+        output: (s) => append(String(s)),
+        inputs: inputEl.value.split('\n'),
+        limit: 8000000,
+      });
+      if (r.ok) {
+        append(`—— 运行结束（${Date.now() - t0} ms）`, 'ok');
+        $('statRun').textContent = `完成 ${Date.now() - t0}ms`;
+      } else {
+        const err = r.error && r.error.toJSON ? r.error.toJSON() : { kind: '错误', message: String(r.error && r.error.message) };
+        append(formatError(err, source), 'err');
+        $('statRun').textContent = '出错';
+      }
+    } catch (e) {
+      append(formatError({ kind: '内部错误', message: String((e && e.message) || e) }, source), 'err');
+      $('statRun').textContent = '出错';
+    }
+    finish();
   }
 
   function finish() {
