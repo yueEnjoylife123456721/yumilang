@@ -57,7 +57,7 @@ yumi --version            # 查看版本
 
 - **Windows**：Windows 10 及以上，双击即用。
 - **macOS**：macOS 11 及以上；官方 CI 目前稳定产出 Linux / Windows 包，macOS 包可用源码构建（`cargo build --release`）。
-- **Linux**：需要系统里常见的图形库（`libGL`、`libxkbcommon-x11`、X11 或 Wayland），主流桌面发行版默认都有；没有图形界面时可加 `--console` 纯命令行运行。
+- **Linux**：glibc 2.35 及以上（Ubuntu 22.04+ / Debian 12+ 等），需要系统里常见的图形库（`libGL`、`libxkbcommon-x11`、X11 或 Wayland），主流桌面发行版默认都有；没有图形界面时可加 `--console` 纯命令行运行。
 
 ## 用 YumiLang 写窗口程序
 
