@@ -8,3 +8,6 @@ dist/*.map
 # Rust 构建产物
 native/target/
 .yumi-run-*.yumi
+
+# 下载站里的安装包属于发布产物，不放进仓库
+site/downloads/
