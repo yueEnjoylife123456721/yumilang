@@ -1,5 +1,5 @@
 // 桌面版主界面：左侧是 IDE，程序运行时每个「窗口()」都是一个真实的系统窗口
-use std::io::{BufRead, BufReader, Write};
+use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -183,9 +183,50 @@ struct Doc {
     dirty: bool,
 }
 
+
+/// 持续读取子进程输出：按行发送；没有换行的提示语（如输入提示）也立即发送
+fn spawn_output_reader<R: std::io::Read + Send + 'static>(stream: R, tx: mpsc::Sender<String>) {
+    std::thread::spawn(move || {
+        use std::io::Read;
+        let mut reader = std::io::BufReader::new(stream);
+        let mut buf = [0u8; 4096];
+        let mut pending = String::new();
+        loop {
+            match reader.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    pending.push_str(&String::from_utf8_lossy(&buf[..n]));
+                    while let Some(pos) = pending.find('\n') {
+                        let mut line: String = pending.drain(..=pos).collect();
+                        line.pop();
+                        if line.ends_with('\r') {
+                            line.pop();
+                        }
+                        if tx.send(line).is_err() {
+                            return;
+                        }
+                    }
+                    if !pending.is_empty() {
+                        let rest = std::mem::take(&mut pending);
+                        if tx.send(rest).is_err() {
+                            return;
+                        }
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        if !pending.is_empty() {
+            let _ = tx.send(pending);
+        }
+    });
+}
+
 struct Run {
     child: Child,
     rx: Receiver<String>,
+    /// 送给子进程标准输入的行（程序退出后通道随之关闭）
+    stdin_tx: mpsc::Sender<String>,
     finished: bool,
     temp: Option<PathBuf>,
 }
@@ -194,7 +235,10 @@ pub struct Ide {
     docs: Vec<Doc>,
     active: usize,
     output: Vec<String>,
-    input_text: String,
+    /// 控制台当前这一行的输入
+    console_input: String,
+    /// 还没运行时就先敲下的输入，运行时按顺序喂给程序
+    pending_input: Vec<String>,
     status: String,
     run: Option<Run>,
     dialog: Option<FileDialog>,
@@ -205,7 +249,8 @@ pub struct Ide {
     col: usize,
     close_confirm: Option<usize>,
     font_note: Option<String>,
-    bottom_tab: usize,
+    /// 有新输出时把控制台滚到最底部
+    scroll_console: bool,
     seq: usize,
 }
 
@@ -222,7 +267,8 @@ impl Ide {
             }],
             active: 0,
             output: vec!["YumiLang 编辑器已就绪 · 按 F5 运行".to_string()],
-            input_text: String::new(),
+            console_input: String::new(),
+            pending_input: Vec::new(),
             status: status_line(),
             run: None,
             dialog: None,
@@ -233,7 +279,7 @@ impl Ide {
             col: 1,
             close_confirm: None,
             font_note,
-            bottom_tab: 0,
+            scroll_console: false,
             seq: 0,
         }
     }
@@ -242,6 +288,22 @@ impl Ide {
         self.output.push(line);
         if self.output.len() > 4000 {
             self.output.drain(..1000);
+        }
+        self.scroll_console = true;
+    }
+
+    /// 控制台回车：回显这一行并送给运行中的程序；还没运行就先存起来
+    fn send_console_line(&mut self) {
+        let line = std::mem::take(&mut self.console_input);
+        self.push_output(format!("› {line}"));
+        match &self.run {
+            Some(run) => {
+                let _ = run.stdin_tx.send(line);
+            }
+            None => {
+                self.pending_input.push(line);
+                self.status = "输入已暂存，下次运行时会自动发送".to_string();
+            }
         }
     }
 
@@ -329,35 +391,27 @@ impl Ide {
             Ok(mut child) => {
                 let (tx, rx) = mpsc::channel::<String>();
                 if let Some(out) = child.stdout.take() {
-                    let tx = tx.clone();
-                    std::thread::spawn(move || {
-                        let reader = BufReader::new(out);
-                        for line in reader.lines().map_while(Result::ok) {
-                            if tx.send(line).is_err() {
-                                break;
-                            }
-                        }
-                    });
+                    spawn_output_reader(out, tx.clone());
                 }
                 if let Some(err) = child.stderr.take() {
-                    let tx = tx.clone();
+                    spawn_output_reader(err, tx.clone());
+                }
+                // 控制台里输入的每一行通过这个通道送进子进程标准输入
+                let (stdin_tx, stdin_rx) = mpsc::channel::<String>();
+                if let Some(mut stdin) = child.stdin.take() {
                     std::thread::spawn(move || {
-                        let reader = BufReader::new(err);
-                        for line in reader.lines().map_while(Result::ok) {
-                            if tx.send(line).is_err() {
+                        for line in stdin_rx {
+                            if writeln!(stdin, "{line}").is_err() || stdin.flush().is_err() {
                                 break;
                             }
                         }
                     });
                 }
-                if let Some(mut stdin) = child.stdin.take() {
-                    let input = self.input_text.clone();
-                    std::thread::spawn(move || {
-                        if !input.trim().is_empty() {
-                            let _ = writeln!(stdin, "{input}");
-                            let _ = stdin.flush();
-                        }
-                    });
+                // 运行前已经敲好的输入，按顺序先送进去
+                for line in std::mem::take(&mut self.pending_input) {
+                    if stdin_tx.send(line).is_err() {
+                        break;
+                    }
                 }
                 self.status = "运行中…".to_string();
                 let temp = if self.docs[self.active].path.is_none() {
@@ -368,10 +422,10 @@ impl Ide {
                 self.run = Some(Run {
                     child,
                     rx,
+                    stdin_tx,
                     finished: false,
                     temp,
                 });
-                self.bottom_tab = 0;
             }
             Err(e) => {
                 self.push_output(format!("❌ 启动失败：{e}"));
@@ -675,15 +729,21 @@ impl Ide {
                 });
             });
 
-        // 底部输出
-        egui::Panel::bottom("yumi-bottom")
+        // 底部控制台：输出与输入在同一块里，像终端一样边看边敲
+        egui::Panel::bottom("yumi-console")
             .resizable(true)
-            .default_size(170.0)
-            .min_size(80.0)
+            .default_size(190.0)
+            .min_size(110.0)
+            .max_size(300.0)
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.selectable_value(&mut self.bottom_tab, 0, "输出");
-                    ui.selectable_value(&mut self.bottom_tab, 1, "程序输入");
+                    ui.label(RichText::new("控制台").size(12.0).strong());
+                    let tip = if self.running() {
+                        "程序运行中 · 在下面输入，回车发送"
+                    } else {
+                        "F5 运行 · 也可以先输入，运行后自动发送"
+                    };
+                    ui.label(RichText::new(tip).size(12.0).weak());
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.small_button("清空").clicked() {
                             self.output.clear();
@@ -691,27 +751,47 @@ impl Ide {
                     });
                 });
                 ui.separator();
-                match self.bottom_tab {
-                    0 => {
-                        egui::ScrollArea::vertical()
-                            .stick_to_bottom(true)
-                            .auto_shrink([false, false])
-                            .show(ui, |ui| {
-                                for line in &self.output {
-                                    ui.label(RichText::new(line).monospace().size(13.0));
-                                }
-                            });
-                    }
-                    _ => {
-                        ui.label(RichText::new("每行对应一次 输入()，运行时会自动喂给程序").size(12.0).weak());
-                        ui.add(
-                            egui::TextEdit::multiline(&mut self.input_text)
-                                .desired_rows(4)
-                                .desired_width(f32::INFINITY)
-                                .font(egui::TextStyle::Monospace),
-                        );
-                    }
+
+                // 上面是输出，输入行固定在面板底部
+                let list_h = (ui.available_height() - 38.0).max(40.0);
+                let mut area = egui::ScrollArea::vertical()
+                    .id_salt("yumi-console-scroll")
+                    .auto_shrink([false, false])
+                    .max_height(list_h);
+                if self.scroll_console {
+                    area = area.vertical_scroll_offset(1_000_000.0);
+                    self.scroll_console = false;
                 }
+                area.show(ui, |ui| {
+                        for line in &self.output {
+                            let mut text = RichText::new(line).monospace().size(13.0);
+                            if line.starts_with("› ") {
+                                text = text.color(Color32::from_rgb(110, 200, 160));
+                            }
+                            ui.label(text);
+                        }
+                    });
+
+                ui.separator();
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("›")
+                            .monospace()
+                            .size(15.0)
+                            .color(Color32::from_rgb(110, 200, 160)),
+                    );
+                    let resp = ui.add_sized(
+                        [ui.available_width(), 24.0],
+                        egui::TextEdit::singleline(&mut self.console_input)
+                            .hint_text("输入后回车，发送给程序")
+                            .font(egui::TextStyle::Monospace),
+                    );
+                    let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    if resp.lost_focus() && enter {
+                        self.send_console_line();
+                        resp.request_focus();
+                    }
+                });
             });
 
         // 标签栏

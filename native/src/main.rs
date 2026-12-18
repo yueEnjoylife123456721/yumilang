@@ -101,6 +101,7 @@ fn run_file(path: PathBuf, args: Vec<String>, console: bool) {
     }
 
     let (host, bridge) = Host::new();
+    hide_console_window();
     let job = js::Job {
         source,
         args,
@@ -142,6 +143,7 @@ fn run_file(path: PathBuf, args: Vec<String>, console: bool) {
 }
 
 fn open_ide() {
+    hide_console_window();
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("YumiLang")
@@ -171,6 +173,21 @@ fn open_ide() {
         std::process::exit(1);
     }
 }
+
+/// Windows 上双击打开图形界面时，把自带的黑色命令行窗口收起来；
+/// 用 --console 运行时不会走到这里，命令行输出照常可见。
+#[cfg(windows)]
+fn hide_console_window() {
+    extern "system" {
+        fn FreeConsole() -> i32;
+    }
+    unsafe {
+        FreeConsole();
+    }
+}
+
+#[cfg(not(windows))]
+fn hide_console_window() {}
 
 /// 有没有图形界面可用（没有就自动走命令行模式）
 fn has_display() -> bool {
