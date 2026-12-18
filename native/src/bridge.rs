@@ -85,6 +85,19 @@ pub enum Kind {
     Row,
     Column,
     Separator,
+    Radio,
+    Listbox,
+    Table,
+    Notebook,
+    Page,
+    Group,
+    Spin,
+    Scroll,
+    Image,
+    Paned,
+    MenuBar,
+    Menu,
+    MenuItem,
 }
 
 impl Kind {
@@ -103,6 +116,19 @@ impl Kind {
             "row" => Kind::Row,
             "col" => Kind::Column,
             "separator" => Kind::Separator,
+            "radio" => Kind::Radio,
+            "listbox" => Kind::Listbox,
+            "table" => Kind::Table,
+            "notebook" => Kind::Notebook,
+            "page" => Kind::Page,
+            "group" => Kind::Group,
+            "spin" => Kind::Spin,
+            "scroll" => Kind::Scroll,
+            "image" => Kind::Image,
+            "paned" => Kind::Paned,
+            "menubar" => Kind::MenuBar,
+            "menu" => Kind::Menu,
+            "menuitem" => Kind::MenuItem,
             _ => return None,
         })
     }
@@ -118,6 +144,7 @@ pub struct Props {
     pub value: f64,
     pub min: f64,
     pub max: f64,
+    pub step: f64,
     pub fontsize: f32,
     pub color: Option<String>,
     pub background: Option<String>,
@@ -125,6 +152,24 @@ pub struct Props {
     pub enabled: bool,
     pub width: Option<f32>,
     pub height: Option<f32>,
+    /// 表格的列标题
+    pub columns: Vec<String>,
+    /// 表格的行数据
+    pub rows: Vec<Vec<String>>,
+    /// 右键菜单项
+    pub menu: Vec<String>,
+    /// 鼠标悬停提示
+    pub tooltip: String,
+    /// 输入框占位文字 / 菜单项快捷键说明
+    pub hint: String,
+    pub shortcut: String,
+    pub password: bool,
+    pub readonly: bool,
+    /// 单选框横排、分隔面板左右分割
+    pub horizontal: bool,
+    pub maxlen: usize,
+    pub bold: bool,
+    pub italic: bool,
 }
 
 impl Default for Props {
@@ -137,6 +182,7 @@ impl Default for Props {
             value: 0.0,
             min: 0.0,
             max: 100.0,
+            step: 1.0,
             fontsize: 0.0,
             color: None,
             background: None,
@@ -144,6 +190,18 @@ impl Default for Props {
             enabled: true,
             width: None,
             height: None,
+            columns: Vec::new(),
+            rows: Vec::new(),
+            menu: Vec::new(),
+            tooltip: String::new(),
+            hint: String::new(),
+            shortcut: String::new(),
+            password: false,
+            readonly: false,
+            horizontal: false,
+            maxlen: 0,
+            bold: false,
+            italic: false,
         }
     }
 }
@@ -165,6 +223,7 @@ impl Props {
                     "value" => p.value = val.as_f64().unwrap_or(0.0),
                     "min" => p.min = val.as_f64().unwrap_or(0.0),
                     "max" => p.max = val.as_f64().unwrap_or(100.0),
+                    "step" => p.step = val.as_f64().unwrap_or(1.0),
                     "fontsize" => p.fontsize = val.as_f64().unwrap_or(0.0) as f32,
                     "color" => p.color = Some(json_str(val)),
                     "background" => p.background = Some(json_str(val)),
@@ -172,6 +231,36 @@ impl Props {
                     "enabled" => p.enabled = val.as_bool().unwrap_or(true),
                     "width" => p.width = val.as_f64().map(|n| n as f32),
                     "height" => p.height = val.as_f64().map(|n| n as f32),
+                    "columns" => {
+                        if let Value::Array(items) = val {
+                            p.columns = items.iter().map(json_str).collect();
+                        }
+                    }
+                    "rows" => {
+                        if let Value::Array(items) = val {
+                            p.rows = items
+                                .iter()
+                                .map(|row| match row {
+                                    Value::Array(cells) => cells.iter().map(json_str).collect(),
+                                    other => vec![json_str(other)],
+                                })
+                                .collect();
+                        }
+                    }
+                    "menu" => {
+                        if let Value::Array(items) = val {
+                            p.menu = items.iter().map(json_str).collect();
+                        }
+                    }
+                    "tooltip" => p.tooltip = json_str(val),
+                    "hint" => p.hint = json_str(val),
+                    "shortcut" => p.shortcut = json_str(val),
+                    "password" => p.password = val.as_bool().unwrap_or(false),
+                    "readonly" => p.readonly = val.as_bool().unwrap_or(false),
+                    "horizontal" => p.horizontal = val.as_bool().unwrap_or(false),
+                    "maxlen" => p.maxlen = val.as_u64().unwrap_or(0) as usize,
+                    "bold" => p.bold = val.as_bool().unwrap_or(false),
+                    "italic" => p.italic = val.as_bool().unwrap_or(false),
                     _ => {}
                 }
             }
@@ -244,6 +333,15 @@ pub enum Cmd {
     /// 程序主动关闭某个窗口
     Quit {
         id: u64,
+        reply: mpsc::Sender<Reply>,
+    },
+    /// 读系统剪贴板
+    ClipboardGet {
+        reply: mpsc::Sender<Reply>,
+    },
+    /// 写系统剪贴板
+    ClipboardSet {
+        text: String,
         reply: mpsc::Sender<Reply>,
     },
     Output(String),

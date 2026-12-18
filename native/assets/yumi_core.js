@@ -1,4 +1,4 @@
-/* YumiLang 1.4.0 · 核心解释器（已内联，无外部依赖） */
+/* YumiLang 1.5.0 · 核心解释器（已内联，无外部依赖） */
 (function () {
 "use strict";
 // ==================== values.js ====================
@@ -2020,7 +2020,7 @@ class Parser {
 
 
 
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 const LANG = 'YumiLang';
 
 /**

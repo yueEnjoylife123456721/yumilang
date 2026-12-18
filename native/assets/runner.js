@@ -29,16 +29,28 @@
     list: (p) => fsCall('list', p, ''),
   };
 
+  const base = {
+    output: (line) => __yumi_output(String(line)),
+    input: (prompt) => __yumi_input(prompt === null || prompt === undefined ? '' : String(prompt)),
+    args,
+    fs: fsBridge,
+    gui: globalThis.__YUMI_GUI__ || null,
+    limit: 20000000,
+  };
+
+  // 窗口环境下追加语言层扩展（剪贴板、警告框、颜色/字体选择等）
+  let scope = null;
+  if (base.gui && globalThis.__YUMI_EXTRA__) {
+    const boot = core.runSafe('', base);
+    if (boot.ok && boot.env) {
+      scope = boot.env;
+      for (const [name, fn] of Object.entries(globalThis.__YUMI_EXTRA__)) scope.define(name, fn);
+    }
+  }
+
   let result;
   try {
-    result = core.runSafe(source, {
-      output: (line) => __yumi_output(String(line)),
-      input: (prompt) => __yumi_input(prompt === null || prompt === undefined ? '' : String(prompt)),
-      args,
-      fs: fsBridge,
-      gui: globalThis.__YUMI_GUI__ || null,
-      limit: 20000000,
-    });
+    result = core.runSafe(source, scope ? Object.assign({}, base, { scope }) : base);
   } catch (e) {
     __yumi_error(`❌ 内部错误：${e && e.message ? e.message : e}`);
     return;

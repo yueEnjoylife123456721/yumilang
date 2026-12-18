@@ -51,6 +51,12 @@ for (const m of stdlibSrc.matchAll(/def\(\[([^\]]+)\]/g)) {
   for (const s of m[1].matchAll(/'([^']+)'/g)) builtins.add(s[1]);
 }
 
+// 桌面版窗口扩展（gui_shim.js 里注入的函数与控件）
+for (const name of ['单选框', '列表框', '表格', '标签页', '分组框', '数值输入', '滚动区', '图片',
+  '分隔面板', '菜单栏', '菜单', '菜单项', '剪贴板写入', '剪贴板读取', '警告框', '错误框', '选颜色', '选字体']) {
+  builtins.add(name);
+}
+
 const examplesDir = path.join(root, 'examples');
 const examples = fs.existsSync(examplesDir)
   ? fs.readdirSync(examplesDir).filter((f) => f.endsWith('.yumi')).sort()

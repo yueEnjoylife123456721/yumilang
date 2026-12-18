@@ -8,6 +8,8 @@ use std::sync::{Arc, Mutex};
 
 use eframe::egui::{self, Color32, RichText, Ui, ViewportCommand};
 
+use serde_json::Value;
+
 use crate::bridge::{Bridge, Cmd, Kind, Reply, Val};
 use crate::generated;
 use crate::highlight::Highlighter;
@@ -817,7 +819,7 @@ fn status_line() -> String {
     format!("就绪 · YumiLang {} 桌面版", generated::VERSION)
 }
 
-const CHEATSHEET: &str = r#"变量
+const CHEATSHEET: &str = r##"变量
   设 名字 为 "小明"        设 年龄 为 18
   常 圆周率 为 3.14159      常量不可修改
   名字 = "小红"             直接赋值也可以
@@ -865,16 +867,28 @@ const CHEATSHEET: &str = r#"变量
   下拉框(窗口, ["甲", "乙", "丙"]).选择时((值) => 打印 值)
   画布(窗口, 380, 260).画圆(100, 80, 30)
   行(窗口) / 列(窗口) / 分割线(窗口)
+  单选框(窗口, ["甲", "乙"])      列表框(窗口, ["一", "二"])
+  表格(窗口, ["姓名", "分数"])     表格.添加行(["小明", 92])
+  页签 是 标签页(窗口)            页 是 页签.添加页("第一页")
+  分组框(窗口, "分组")             数值输入(窗口, 0, 100)
+  滚动区(窗口, 200)                图片(窗口, "照片.png", 120, 120)
+  分隔面板(窗口, "竖")             拖动中间的分隔条可调整
+  栏 是 菜单栏(窗口)               文件 是 菜单(栏, "文件")
+  菜单项(文件, "退出", "Ctrl+Q").点击(退出程序)
+  控件.提示 是 "悬停说明"          控件.菜单 是 ["复制", "粘贴"]
+  窗口.居中()  窗口.置顶(真)  窗口.全屏(真)  窗口.按键时(f)
   窗口.运行()                进入窗口事件循环
 
 对话框
   提示框("消息")  确认框("确定吗？")  输入提示("名字")
-  选择文件()  保存文件()
+  警告框("小心")  错误框("出错了")
+  选择文件()  保存文件()  选颜色("#4b7bec")  选字体()
+  剪贴板写入("文字")  剪贴板读取()
 
 符号随便写
   ，和 , 一样     。和 ; 一样    （）和 () 一样
   「文本」和 "文本" 一样          ！和 ! 一样
-"#;
+"##;
 
 // ==================== 程序窗口宿主 ====================
 
@@ -885,6 +899,10 @@ struct PendingDialog {
     input: String,
     file: Option<FileDialog>,
     reply: mpsc::Sender<Reply>,
+    color: [f32; 3],
+    font_size: f32,
+    bold: bool,
+    italic: bool,
 }
 
 struct HostUi {
@@ -892,6 +910,7 @@ struct HostUi {
     dialogs: Vec<PendingDialog>,
     bridge: Arc<Bridge>,
     quit: bool,
+    next_id: u64,
 }
 
 pub struct Host {
@@ -902,6 +921,9 @@ pub struct Host {
     finished: bool,
     exit_sent: bool,
     output: Vec<String>,
+    clipboard: Option<arboard::Clipboard>,
+    clip_fallback: String,
+    root_hidden: bool,
 }
 
 impl Host {
@@ -912,6 +934,7 @@ impl Host {
             dialogs: Vec::new(),
             bridge: bridge.clone(),
             quit: false,
+            next_id: 1_000_000,
         }));
         (
             Host {
@@ -922,12 +945,20 @@ impl Host {
                 finished: false,
                 exit_sent: false,
                 output: Vec::new(),
+                clipboard: None,
+                clip_fallback: String::new(),
+                root_hidden: false,
             },
             bridge,
         )
     }
 
     pub fn logic(&mut self, ctx: &egui::Context) {
+        // 运行程序时不需要编辑器主窗口，把它藏起来（某些窗口管理器会忽略初始的隐藏设置）
+        if !self.root_hidden {
+            ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+            self.root_hidden = true;
+        }
         while let Ok(cmd) = self.rx.try_recv() {
             self.handle(cmd, ctx);
         }
@@ -966,13 +997,17 @@ impl Host {
         if quit && !self.exit_sent {
             self.exit_sent = true;
             self.bridge.push_event(String::new());
-            ctx.send_viewport_cmd(ViewportCommand::Close);
+            // 先让 JS 侧输出落地，再直接退出：某些窗口管理器下关闭子视口会让 winit 在
+            // 窗口销毁后再去查询坐标而崩溃，这里主动结束进程更稳。
+            use std::io::Write;
+            let _ = std::io::stdout().flush();
+            std::process::exit(0);
         }
 
         draw_windows(ctx, self);
     }
 
-    fn handle(&mut self, cmd: Cmd, _ctx: &egui::Context) {
+    fn handle(&mut self, cmd: Cmd, ctx: &egui::Context) {
         match cmd {
             Cmd::Create {
                 id,
@@ -1001,6 +1036,9 @@ impl Host {
                             events: std::collections::HashMap::new(),
                             canvas: Vec::new(),
                             focus: false,
+                            image_tex: None,
+                            image_error: None,
+                            autoscroll: false,
                         },
                     );
                     if let Some(p) = shared.store.widgets.get_mut(&parent_id) {
@@ -1016,10 +1054,20 @@ impl Host {
                 reply,
             } => {
                 let mut shared = self.shared.lock().unwrap();
-                let ok = match shared.store.widgets.get_mut(&id) {
-                    Some(w) => widgets::set_prop(w, &prop, &value),
-                    None => false,
-                };
+                let mut ok = false;
+                let mut is_window = false;
+                if let Some(w) = shared.store.widgets.get_mut(&id) {
+                    is_window = w.kind == Kind::Window;
+                    ok = widgets::set_prop(w, &prop, &value);
+                }
+                if ok && is_window {
+                    if let Some(win) = shared.store.windows.iter_mut().find(|x| x.id == id) {
+                        if prop == "title" {
+                            win.title = value.as_str();
+                            win.dirty = true;
+                        }
+                    }
+                }
                 let _ = reply.send(if ok {
                     Ok(Val::Null)
                 } else {
@@ -1055,8 +1103,8 @@ impl Host {
                 reply,
             } => {
                 let mut shared = self.shared.lock().unwrap();
-                Self::call_widget(&mut shared, id, &method, &args);
-                let _ = reply.send(Ok(Val::Null));
+                let result = Self::call_widget(&mut shared, ctx, id, &method, &args);
+                let _ = reply.send(Ok(result));
             }
             Cmd::Dialog {
                 kind,
@@ -1079,6 +1127,10 @@ impl Host {
                     input: default.unwrap_or_default(),
                     file,
                     reply,
+                    color: [64.0, 132.0, 235.0],
+                    font_size: 15.0,
+                    bold: false,
+                    italic: false,
                 });
             }
             Cmd::Timer {
@@ -1122,6 +1174,32 @@ impl Host {
                 }
                 let _ = reply.send(Ok(Val::Null));
             }
+            Cmd::ClipboardGet { reply } => {
+                let mut text = String::new();
+                if self.clipboard.is_none() {
+                    self.clipboard = arboard::Clipboard::new().ok();
+                }
+                if let Some(cb) = &mut self.clipboard {
+                    if let Ok(t) = cb.get_text() {
+                        text = t;
+                    }
+                }
+                if text.is_empty() {
+                    text = self.clip_fallback.clone();
+                }
+                let _ = reply.send(Ok(Val::Str(text)));
+            }
+            Cmd::ClipboardSet { text, reply } => {
+                self.clip_fallback = text.clone();
+                if self.clipboard.is_none() {
+                    self.clipboard = arboard::Clipboard::new().ok();
+                }
+                if let Some(cb) = &mut self.clipboard {
+                    let _ = cb.set_text(text.clone());
+                }
+                ctx.copy_text(text);
+                let _ = reply.send(Ok(Val::Null));
+            }
             Cmd::Output(line) => {
                 println!("{line}");
                 self.output.push(line);
@@ -1148,10 +1226,122 @@ impl Host {
         }
     }
 
-    fn call_widget(shared: &mut HostUi, id: u64, method: &str, args: &[Val]) {
-        let Some(w) = shared.store.widgets.get_mut(&id) else {
-            return;
+    fn call_widget(
+        shared: &mut HostUi,
+        ctx: &egui::Context,
+        id: u64,
+        method: &str,
+        args: &[Val],
+    ) -> Val {
+        // 标签页新增页：需要额外创建一个页面容器
+        let kind = shared.store.widgets.get(&id).map(|w| w.kind);
+        if kind == Some(Kind::Notebook) && method == "addpage" {
+            let title = args.first().map(|v| v.as_str()).unwrap_or_default();
+            let pid = shared.next_id;
+            shared.next_id += 1;
+            shared.store.widgets.insert(
+                pid,
+                widgets::Widget {
+                    id: pid,
+                    kind: Kind::Page,
+                    parent: id,
+                    props: crate::bridge::Props {
+                        title: title.clone(),
+                        ..Default::default()
+                    },
+                    children: Vec::new(),
+                    events: std::collections::HashMap::new(),
+                    canvas: Vec::new(),
+                    focus: false,
+                    image_tex: None,
+                    image_error: None,
+                    autoscroll: false,
+                },
+            );
+            if let Some(nb) = shared.store.widgets.get_mut(&id) {
+                nb.children.push(pid);
+                nb.props.values.push(title);
+                if nb.props.values.len() == 1 {
+                    nb.props.value = 0.0;
+                }
+            }
+            return Val::Num(pid as f64);
+        }
+
+        let store = &mut shared.store;
+        let Some(w) = store.widgets.get_mut(&id) else {
+            return Val::Null;
         };
+
+        // ---------- 窗口管理 ----------
+        if w.kind == Kind::Window {
+            if let Some(win) = store.windows.iter_mut().find(|x| x.id == id) {
+                match method {
+                    "size" => {
+                        if let Some(width) = args.first().map(|v| v.as_num() as f32) {
+                            win.width = width;
+                            w.props.width = Some(width);
+                        }
+                        if let Some(height) = args.get(1).map(|v| v.as_num() as f32) {
+                            win.height = height;
+                            w.props.height = Some(height);
+                        }
+                        win.dirty = true;
+                    }
+                    "center" => {
+                        win.centered = true;
+                        win.center_done = false;
+                        win.dirty = true;
+                    }
+                    "ontop" => {
+                        win.topmost = args.first().map(|v| v.as_bool()).unwrap_or(true);
+                        win.dirty = true;
+                    }
+                    "fullscreen" => {
+                        win.fullscreen = args.first().map(|v| v.as_bool()).unwrap_or(true);
+                        win.dirty = true;
+                    }
+                    "maximize" => {
+                        win.maximized = args.first().map(|v| v.as_bool()).unwrap_or(true);
+                        win.dirty = true;
+                    }
+                    "resizable" => {
+                        win.resizable = args.first().map(|v| v.as_bool()).unwrap_or(true);
+                        win.dirty = true;
+                    }
+                    "decorated" => {
+                        win.decorated = args.first().map(|v| v.as_bool()).unwrap_or(true);
+                        win.dirty = true;
+                    }
+                    "minsize" => {
+                        if let Some(width) = args.first().map(|v| v.as_num() as f32) {
+                            win.min_w = width.max(80.0);
+                        }
+                        if let Some(height) = args.get(1).map(|v| v.as_num() as f32) {
+                            win.min_h = height.max(60.0);
+                        }
+                        win.dirty = true;
+                    }
+                    "focus" => {
+                        ctx.send_viewport_cmd_to(viewport_id(id), ViewportCommand::Focus);
+                    }
+                    "icon" => {
+                        if let Some(path) = args.first().map(|v| v.as_str()) {
+                            if let Some(icon) = load_icon(&path) {
+                                ctx.send_viewport_cmd_to(
+                                    viewport_id(id),
+                                    ViewportCommand::Icon(Some(std::sync::Arc::new(icon))),
+                                );
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                return Val::Null;
+            }
+        }
+
+        // ---------- 普通控件 ----------
         match (w.kind, method) {
             (Kind::Canvas, "line") => {
                 let n = |i: usize| args.get(i).map(|v| v.as_num() as f32).unwrap_or(0.0);
@@ -1180,6 +1370,28 @@ impl Host {
                 w.canvas
                     .push(widgets::CanvasOp::Circle(n(0), n(1), n(2), outline, fill));
             }
+            (Kind::Canvas, "oval") => {
+                let n = |i: usize| args.get(i).map(|v| v.as_num() as f32).unwrap_or(0.0);
+                let outline = args.get(4).and_then(|v| crate::util::parse_color(&v.as_str(), None));
+                let fill = args
+                    .get(5)
+                    .filter(|v| !v.as_str().is_empty())
+                    .and_then(|v| crate::util::parse_color(&v.as_str(), None));
+                w.canvas.push(widgets::CanvasOp::Ellipse(
+                    n(0), n(1), n(2), n(3), outline, fill,
+                ));
+            }
+            (Kind::Canvas, "polyline") | (Kind::Canvas, "polygon") => {
+                let points = args.first().map(parse_points).unwrap_or_default();
+                let outline = args.get(1).and_then(|v| crate::util::parse_color(&v.as_str(), None));
+                let fill = args
+                    .get(2)
+                    .filter(|v| !v.as_str().is_empty())
+                    .and_then(|v| crate::util::parse_color(&v.as_str(), None));
+                let closed = method == "polygon";
+                w.canvas
+                    .push(widgets::CanvasOp::Polygon(points, outline, fill, closed));
+            }
             (Kind::Canvas, "text") => {
                 let n = |i: usize| args.get(i).map(|v| v.as_num() as f32).unwrap_or(0.0);
                 let text = args.get(2).map(|v| v.as_str()).unwrap_or_default();
@@ -1189,10 +1401,51 @@ impl Host {
                     .push(widgets::CanvasOp::Text(n(0), n(1), text, size, color));
             }
             (Kind::Canvas, "clear") => w.canvas.clear(),
-            (Kind::Textarea, "append") => {
-                w.props.text.push_str(&args.first().map(|v| v.as_str()).unwrap_or_default())
-            }
+            (Kind::Textarea, "append") => w
+                .props
+                .text
+                .push_str(&args.first().map(|v| v.as_str()).unwrap_or_default()),
+            (Kind::Textarea, "scrollend") => w.autoscroll = true,
             (Kind::Textarea, "clear") | (Kind::Entry, "clear") => w.props.text.clear(),
+            (Kind::Entry, "focus") | (Kind::Textarea, "focus") => w.focus = true,
+            (Kind::Listbox, "add") => {
+                w.props.values.push(args.first().map(|v| v.as_str()).unwrap_or_default())
+            }
+            (Kind::Listbox, "remove") | (Kind::Table, "removerow") => {
+                let index = args.first().map(|v| v.as_num() as usize).unwrap_or(0);
+                if w.kind == Kind::Listbox {
+                    if index < w.props.values.len() {
+                        w.props.values.remove(index);
+                    }
+                } else if index < w.props.rows.len() {
+                    w.props.rows.remove(index);
+                }
+            }
+            (Kind::Table, "addrow") => {
+                if let Some(first) = args.first() {
+                    w.props.rows.push(as_list(first));
+                } else {
+                    w.props.rows.push(Vec::new());
+                }
+            }
+            (Kind::Listbox, "clear") => {
+                w.props.values.clear();
+                w.props.value = 0.0;
+            }
+            (Kind::Table, "clear") => {
+                w.props.rows.clear();
+                w.props.value = 0.0;
+            }
+            (Kind::Listbox, "select") | (Kind::Table, "selectrow") | (Kind::Notebook, "selecttab") => {
+                w.props.value = args.first().map(|v| v.as_num()).unwrap_or(0.0);
+            }
+            (Kind::Notebook, "pages") => {
+                return Val::Str(serde_json::json!(w.props.values).to_string());
+            }
+            (Kind::Image, "reload") => {
+                w.image_tex = None;
+                w.image_error = None;
+            }
             (kind, "size") => {
                 let width = args.first().map(|v| v.as_num() as f32);
                 let height = args.get(1).map(|v| v.as_num() as f32);
@@ -1203,19 +1456,63 @@ impl Host {
                     w.props.height = Some(height);
                 }
                 if kind == Kind::Window {
-                    if let Some(win) = shared.store.windows.iter_mut().find(|x| x.id == id) {
+                    if let Some(win) = store.windows.iter_mut().find(|x| x.id == id) {
                         if let Some(width) = width {
                             win.width = width;
                         }
                         if let Some(height) = height {
                             win.height = height;
                         }
+                        win.dirty = true;
                     }
                 }
             }
             (_, "clear") => w.children.clear(),
             _ => {}
         }
+        Val::Null
+    }
+}
+
+/// 加载窗口图标（PNG / ICO 等，image 库支持的格式都行）
+fn load_icon(path: &str) -> Option<egui::IconData> {
+    let img = image::open(path).ok()?.to_rgba8();
+    Some(egui::IconData {
+        rgba: img.as_raw().clone(),
+        width: img.width(),
+        height: img.height(),
+    })
+}
+
+/// 把 [[x, y], ...] 形式的数据转成画布坐标点
+fn parse_points(v: &Val) -> Vec<(f32, f32)> {
+    let text = v.as_str();
+    let parsed: Vec<Vec<f64>> = serde_json::from_str(&text).unwrap_or_default();
+    parsed
+        .into_iter()
+        .filter_map(|p| {
+            if p.len() >= 2 {
+                Some((p[0] as f32, p[1] as f32))
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+/// 把列表值（可能是 JSON 数组字符串）转成文本列表
+fn as_list(v: &Val) -> Vec<String> {
+    let text = v.as_str();
+    if let Ok(items) = serde_json::from_str::<Vec<Value>>(&text) {
+        return items
+            .into_iter()
+            .map(|item| item.as_str().map(str::to_string).unwrap_or_else(|| item.to_string()))
+            .collect();
+    }
+    if text.is_empty() {
+        Vec::new()
+    } else {
+        vec![text]
     }
 }
 
@@ -1225,63 +1522,187 @@ fn viewport_id(window_id: u64) -> egui::ViewportId {
 
 /// 每个程序窗口一个真实的系统窗口
 pub fn draw_windows(ctx: &egui::Context, host: &Host) {
-    let windows: Vec<(u64, String, f32, f32)> = {
+    struct WinView {
+        id: u64,
+        title: String,
+        width: f32,
+        height: f32,
+        resizable: bool,
+        decorated: bool,
+        min_w: f32,
+        min_h: f32,
+        topmost: bool,
+        fullscreen: bool,
+        maximized: bool,
+    }
+
+    let windows: Vec<WinView> = {
         let shared = host.shared.lock().unwrap();
         shared
             .store
             .windows
             .iter()
-            .map(|w| (w.id, w.title.clone(), w.width, w.height))
+            .map(|w| WinView {
+                id: w.id,
+                title: w.title.clone(),
+                width: w.width,
+                height: w.height,
+                resizable: w.resizable,
+                decorated: w.decorated,
+                min_w: w.min_w,
+                min_h: w.min_h,
+                topmost: w.topmost,
+                fullscreen: w.fullscreen,
+                maximized: w.maximized,
+            })
             .collect()
     };
 
-    for (index, (id, title, width, height)) in windows.into_iter().enumerate() {
+    for (index, v) in windows.into_iter().enumerate() {
         let shared = host.shared.clone();
         let is_first = index == 0;
-        ctx.show_viewport_deferred(
-            viewport_id(id),
-            egui::ViewportBuilder::default()
-                .with_title(title)
-                .with_inner_size([width, height])
-                .with_min_inner_size([200.0, 120.0]),
-            move |ui, _class| {
-                let ctx = ui.ctx().clone();
-                // 关闭按钮
-                if ctx.input(|i| i.viewport().close_requested()) {
-                    let mut s = shared.lock().unwrap();
-                    if let Some(win) = s.store.windows.iter_mut().find(|w| w.id == id) {
-                        win.close_requested = true;
-                    }
-                    drop(s);
-                    ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+        let id = v.id;
+        let mut builder = egui::ViewportBuilder::default()
+            .with_title(v.title)
+            .with_inner_size([v.width, v.height])
+            .with_min_inner_size([v.min_w, v.min_h])
+            .with_resizable(v.resizable)
+            .with_decorations(v.decorated)
+            .with_fullscreen(v.fullscreen)
+            .with_maximized(v.maximized);
+        if v.topmost {
+            builder = builder.with_always_on_top();
+        }
+        ctx.show_viewport_deferred(viewport_id(id), builder, move |ui, _class| {
+            let ctx = ui.ctx().clone();
+            // 关闭按钮
+            if ctx.input(|i| i.viewport().close_requested()) {
+                let mut s = shared.lock().unwrap();
+                if let Some(win) = s.store.windows.iter_mut().find(|w| w.id == id) {
+                    win.close_requested = true;
                 }
+                drop(s);
+                ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            }
 
-                let mut events: widgets::Events = Vec::new();
+            // 把程序里改过的窗口属性同步给系统窗口
+            {
+                let mut s = shared.lock().unwrap();
+                if let Some(win) = s.store.windows.iter_mut().find(|w| w.id == id) {
+                    if win.dirty {
+                        ctx.send_viewport_cmd(ViewportCommand::Title(win.title.clone()));
+                        ctx.send_viewport_cmd(ViewportCommand::InnerSize(egui::vec2(
+                            win.width, win.height,
+                        )));
+                        ctx.send_viewport_cmd(ViewportCommand::Resizable(win.resizable));
+                        ctx.send_viewport_cmd(ViewportCommand::Decorations(win.decorated));
+                        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(egui::vec2(
+                            win.min_w, win.min_h,
+                        )));
+                        let level = if win.topmost {
+                            egui::WindowLevel::AlwaysOnTop
+                        } else {
+                            egui::WindowLevel::Normal
+                        };
+                        ctx.send_viewport_cmd(ViewportCommand::WindowLevel(level));
+                        if win.fullscreen {
+                            ctx.send_viewport_cmd(ViewportCommand::Fullscreen(true));
+                        }
+                        if win.maximized {
+                            ctx.send_viewport_cmd(ViewportCommand::Maximized(true));
+                        }
+                        win.dirty = false;
+                    }
+                    if win.centered && !win.center_done {
+                        let monitor = ctx.input(|i| i.viewport().monitor_size);
+                        if let Some(monitor) = monitor {
+                            let pos = egui::pos2(
+                                (monitor.x - win.width) / 2.0,
+                                (monitor.y - win.height) / 2.0,
+                            );
+                            ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos));
+                            win.center_done = true;
+                        }
+                    }
+                }
+            }
+
+            let mut events: widgets::Events = Vec::new();
+            {
+                let mut s = shared.lock().unwrap();
+                let mut store = std::mem::take(&mut s.store);
+                egui::Frame::central_panel(ui.style())
+                    .inner_margin(egui::Margin::same(10))
+                    .show(ui, |ui| {
+                        widgets::draw(ui, &mut store, id, &mut events);
+                    });
+                s.store = store;
+            }
+            if !events.is_empty() {
+                let s = shared.lock().unwrap();
+                for (token, value) in events {
+                    s.bridge.push_event(event_json(&token, Some(&value)));
+                }
+            }
+
+            // 键盘按键事件
+            let keys = collect_keys(&ctx);
+            if !keys.is_empty() {
+                let s = shared.lock().unwrap();
+                if let Some(token) = s
+                    .store
+                    .widgets
+                    .get(&id)
+                    .and_then(|w| w.events.get("key").cloned())
                 {
-                    let mut s = shared.lock().unwrap();
-                    let mut store = std::mem::take(&mut s.store);
-                    egui::Frame::central_panel(ui.style())
-                        .inner_margin(egui::Margin::same(10))
-                        .show(ui, |ui| {
-                            widgets::draw(ui, &mut store, id, &mut events);
-                        });
-                    s.store = store;
-                }
-                if !events.is_empty() {
-                    let s = shared.lock().unwrap();
-                    for (token, value) in events {
-                        s.bridge
-                            .push_event(event_json(&token, Some(&value)));
+                    for key in keys {
+                        s.bridge.push_event(event_json(&token, Some(&Val::Str(key))));
                     }
                 }
+            }
 
-                if is_first {
-                    draw_dialogs(&ctx, &shared);
-                }
-                ctx.request_repaint_after(std::time::Duration::from_millis(120));
-            },
-        );
+            if is_first {
+                draw_dialogs(&ctx, &shared);
+            }
+            ctx.request_repaint_after(std::time::Duration::from_millis(120));
+        });
     }
+}
+
+/// 收集这一帧收到的按键，格式如 `Enter`、`Ctrl+S`
+fn collect_keys(ctx: &egui::Context) -> Vec<String> {
+    let mut keys = Vec::new();
+    ctx.input(|i| {
+        if i.viewport().focused == Some(false) {
+            return;
+        }
+        for event in &i.events {
+            if let egui::Event::Key {
+                key,
+                pressed: true,
+                modifiers,
+                ..
+            } = event
+            {
+                let mut text = String::new();
+                if modifiers.ctrl {
+                    text.push_str("Ctrl+");
+                }
+                if modifiers.alt {
+                    text.push_str("Alt+");
+                }
+                if modifiers.shift {
+                    text.push_str("Shift+");
+                }
+                if modifiers.command && !modifiers.ctrl {
+                    text.push_str("Win+");
+                }
+                text.push_str(&format!("{key:?}"));
+                keys.push(text);
+            }
+        }
+    });
+    keys
 }
 
 fn event_json(token: &str, value: Option<&Val>) -> String {
@@ -1322,7 +1743,15 @@ fn draw_dialogs(ctx: &egui::Context, shared: &Arc<Mutex<HostUi>>) {
             }
 
             let title = if dialog.title.is_empty() {
-                "提示"
+                match dialog.kind.as_str() {
+                    "warn" => "警告",
+                    "error" => "错误",
+                    "confirm" => "请确认",
+                    "prompt" => "请输入",
+                    "color" => "选择颜色",
+                    "font" => "选择字体",
+                    _ => "提示",
+                }
             } else {
                 &dialog.title
             };
@@ -1332,7 +1761,24 @@ fn draw_dialogs(ctx: &egui::Context, shared: &Arc<Mutex<HostUi>>) {
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
                 .show(ctx, |ui| {
-                    ui.label(&dialog.message);
+                    let (icon, tint) = match dialog.kind.as_str() {
+                        "warn" => ("⚠", Color32::from_rgb(214, 150, 40)),
+                        "error" => ("✖", Color32::from_rgb(210, 80, 80)),
+                        "confirm" => ("？", Color32::from_rgb(64, 132, 235)),
+                        _ => ("", Color32::TRANSPARENT),
+                    };
+                    if icon.is_empty() {
+                        if !dialog.message.is_empty() {
+                            ui.label(&dialog.message);
+                        }
+                    } else {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(icon).size(22.0).color(tint));
+                            if !dialog.message.is_empty() {
+                                ui.label(&dialog.message);
+                            }
+                        });
+                    }
                     ui.add_space(8.0);
                     match dialog.kind.as_str() {
                         "prompt" => {
@@ -1356,6 +1802,77 @@ fn draw_dialogs(ctx: &egui::Context, shared: &Arc<Mutex<HostUi>>) {
                                 }
                                 if ui.button("取消").clicked() {
                                     resolved = Some((i, Ok(Val::Bool(false))));
+                                }
+                            });
+                        }
+                        "color" => {
+                            ui.horizontal(|ui| {
+                                ui.label("红");
+                                ui.add(egui::Slider::new(&mut dialog.color[0], 0.0..=255.0).show_value(false));
+                                ui.label("绿");
+                                ui.add(egui::Slider::new(&mut dialog.color[1], 0.0..=255.0).show_value(false));
+                                ui.label("蓝");
+                                ui.add(egui::Slider::new(&mut dialog.color[2], 0.0..=255.0).show_value(false));
+                            });
+                            let rgb = [
+                                dialog.color[0].round().clamp(0.0, 255.0) as u8,
+                                dialog.color[1].round().clamp(0.0, 255.0) as u8,
+                                dialog.color[2].round().clamp(0.0, 255.0) as u8,
+                            ];
+                            let hex = format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]);
+                            ui.horizontal(|ui| {
+                                let (rect, _) = ui.allocate_exact_size(
+                                    egui::vec2(52.0, 24.0),
+                                    egui::Sense::hover(),
+                                );
+                                ui.painter().rect_filled(rect, 3.0, Color32::from_rgb(rgb[0], rgb[1], rgb[2]));
+                                ui.label(RichText::new(&hex).monospace());
+                            });
+                            ui.add_space(6.0);
+                            ui.horizontal(|ui| {
+                                if ui.button("确定").clicked() {
+                                    resolved = Some((i, Ok(Val::Str(hex.clone()))));
+                                }
+                                if ui.button("取消").clicked() {
+                                    resolved = Some((i, Ok(Val::Null)));
+                                }
+                            });
+                        }
+                        "font" => {
+                            ui.horizontal(|ui| {
+                                ui.label("字号");
+                                ui.add(
+                                    egui::DragValue::new(&mut dialog.font_size)
+                                        .range(8.0..=72.0)
+                                        .speed(1.0)
+                                        .max_decimals(0),
+                                );
+                            });
+                            ui.horizontal(|ui| {
+                                ui.checkbox(&mut dialog.bold, "粗体");
+                                ui.checkbox(&mut dialog.italic, "斜体");
+                            });
+                            ui.add_space(4.0);
+                            let mut preview = RichText::new("示例文字 Aa 123").size(dialog.font_size);
+                            if dialog.bold {
+                                preview = preview.strong();
+                            }
+                            if dialog.italic {
+                                preview = preview.italics();
+                            }
+                            ui.label(preview);
+                            ui.add_space(6.0);
+                            ui.horizontal(|ui| {
+                                if ui.button("确定").clicked() {
+                                    let payload = serde_json::json!({
+                                        "字号": dialog.font_size.round() as i64,
+                                        "粗体": dialog.bold,
+                                        "斜体": dialog.italic,
+                                    });
+                                    resolved = Some((i, Ok(Val::Str(payload.to_string()))));
+                                }
+                                if ui.button("取消").clicked() {
+                                    resolved = Some((i, Ok(Val::Null)));
                                 }
                             });
                         }

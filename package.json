@@ -1,6 +1,6 @@
 {
   "name": "yumilang",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "YumiLang — 极简中文编程语言：中文关键字、中英符号全兼容，内置原生窗口能力，一套核心多端复用",
   "type": "module",
   "bin": {

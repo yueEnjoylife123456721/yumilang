@@ -187,6 +187,11 @@ impl Io for GuiIo {
             }
             "run" => self.call(|reply| Cmd::Run { reply }),
             "quit" => self.call(|reply| Cmd::Quit { id, reply }),
+            "clipboard_set" => {
+                let text = req.get("text").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                self.call(|reply| Cmd::ClipboardSet { text, reply })
+            }
+            "clipboard_get" => self.call(|reply| Cmd::ClipboardGet { reply }),
             other => Err(format!("窗口协议不认识的操作：{other}")),
         }
     }
