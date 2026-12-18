@@ -55,28 +55,8 @@ jobs:
           path: yumi-windows-x64.zip
           if-no-files-found: error
 
-  macos:
-    name: macos-arm64
-    runs-on: macos-latest
-    # macOS 运行器在部分账号下可能需要额外额度，失败或排队超时不影响其它平台发版
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-      - name: 生成内嵌语言核心
-        run: node tools/build-native-core.js
-      - uses: dtolnay/rust-toolchain@stable
-      - name: 构建
-        run: cargo build --release --manifest-path native/Cargo.toml
-      - name: 打包
-        run: tar czf yumi-macos-arm64.tar.gz -C native/target/release yumi
-      - uses: actions/upload-artifact@v4
-        with:
-          name: macos-arm64
-          path: yumi-macos-arm64.tar.gz
-          if-no-files-found: error
+  # macOS 单独放在 macos.yml：macOS arm64 运行器经常因容量不足被排队取消，
+  # 放在这里会让整次发版显示失败，也会拖住其它平台的 Release。
 
 
   # 把 Linux 可执行文件打成 deb / rpm / apk / archlinux 安装包
@@ -122,14 +102,14 @@ jobs:
   # 打标签（v1.5.0 这类）时，把可执行文件挂到 GitHub Release 的 Assets 里
   release:
     name: 上传到 Release
-    # 等三个平台的产物都上传完再发布；macOS 构建失败时仍然发布其它平台
+    # 只要求必需平台成功；macOS 由 macos.yml 单独构建后自行补进来
     if: >-
       always() && startsWith(github.ref, 'refs/tags/v') &&
       needs.linux.result == 'success' &&
       needs.windows.result == 'success' &&
       needs.test.result == 'success' &&
       needs.packages.result == 'success'
-    needs: [linux, windows, macos, test, packages]
+    needs: [linux, windows, test, packages]
     runs-on: ubuntu-latest
     permissions:
       contents: write

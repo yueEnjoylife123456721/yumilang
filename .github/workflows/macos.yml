@@ -1,0 +1,40 @@
+name: macos
+
+# macOS 的 arm64 运行器由 GitHub 统一调度，容量紧张时排队久了会被取消
+# （annotations 里提示 "not acquired by Runner ... capacity constraints"）。
+# 独立成一个工作流：macOS 失败或取消都不会影响 build.yml 里的 Linux / Windows 发版，
+# 构建成功后自行把产物补进对应标签的 Release。
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  macos-arm64:
+    name: macos-arm64
+    runs-on: macos-latest
+    continue-on-error: true
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: 生成内嵌语言核心
+        run: node tools/build-native-core.js
+      - uses: dtolnay/rust-toolchain@stable
+      - name: 构建
+        run: cargo build --release --manifest-path native/Cargo.toml
+      - name: 打包
+        run: tar czf yumi-macos-arm64.tar.gz -C native/target/release yumi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64
+          path: yumi-macos-arm64.tar.gz
+          if-no-files-found: error
+      - name: 补进 Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: yumi-macos-arm64.tar.gz
