@@ -1,19 +1,59 @@
 // 编辑器语法高亮：用 Rust 自己扫一遍 YumiLang 源码，不依赖浏览器组件
 use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use eframe::egui::{self, text::LayoutJob, Color32, FontId, TextFormat};
 
 use crate::generated;
 
-const C_KEYWORD: Color32 = Color32::from_rgb(197, 134, 192);
-const C_BUILTIN: Color32 = Color32::from_rgb(220, 220, 170);
-const C_STRING: Color32 = Color32::from_rgb(206, 145, 120);
-const C_NUMBER: Color32 = Color32::from_rgb(181, 206, 168);
-const C_COMMENT: Color32 = Color32::from_rgb(106, 153, 85);
-const C_OP: Color32 = Color32::from_rgb(150, 160, 180);
-const C_TEXT: Color32 = Color32::from_rgb(212, 212, 212);
+/// 浅色主题下代码要换成深色文字，其余配色也跟着换
+static LIGHT_MODE: AtomicBool = AtomicBool::new(false);
+
+/// 由编辑器切换主题时调用：true 表示当前是浅色背景
+pub fn set_light(on: bool) {
+    LIGHT_MODE.store(on, Ordering::Relaxed);
+}
+
+fn is_light() -> bool {
+    LIGHT_MODE.load(Ordering::Relaxed)
+}
+
+/// 一套完整的代码配色
+struct Palette {
+    keyword: Color32,
+    builtin: Color32,
+    string: Color32,
+    number: Color32,
+    comment: Color32,
+    op: Color32,
+    text: Color32,
+}
+
+fn palette() -> Palette {
+    if is_light() {
+        Palette {
+            keyword: Color32::from_rgb(0, 0, 210),
+            builtin: Color32::from_rgb(121, 94, 38),
+            string: Color32::from_rgb(163, 21, 21),
+            number: Color32::from_rgb(9, 134, 88),
+            comment: Color32::from_rgb(0, 128, 0),
+            op: Color32::from_rgb(60, 60, 60),
+            text: Color32::from_rgb(30, 30, 30),
+        }
+    } else {
+        Palette {
+            keyword: Color32::from_rgb(197, 134, 192),
+            builtin: Color32::from_rgb(220, 220, 170),
+            string: Color32::from_rgb(206, 145, 120),
+            number: Color32::from_rgb(181, 206, 168),
+            comment: Color32::from_rgb(106, 153, 85),
+            op: Color32::from_rgb(150, 160, 180),
+            text: Color32::from_rgb(212, 212, 212),
+        }
+    }
+}
 
 fn keywords() -> &'static HashSet<&'static str> {
     static SET: OnceLock<HashSet<&'static str>> = OnceLock::new();
@@ -57,6 +97,7 @@ pub fn build_job(text: &str, size: f32) -> LayoutJob {
     let mut job = LayoutJob::default();
     job.wrap.max_width = f32::INFINITY;
     let font = FontId::monospace(size);
+    let pal = palette();
     let push = |job: &mut LayoutJob, s: &str, color: Color32| {
         if s.is_empty() {
             return;
@@ -82,7 +123,7 @@ pub fn build_job(text: &str, size: f32) -> LayoutJob {
             while i < chars.len() && chars[i] != '\n' {
                 i += 1;
             }
-            push(&mut job, &chars[start..i].iter().collect::<String>(), C_COMMENT);
+            push(&mut job, &chars[start..i].iter().collect::<String>(), pal.comment);
             continue;
         }
         // 文本
@@ -103,7 +144,7 @@ pub fn build_job(text: &str, size: f32) -> LayoutJob {
                 }
                 i += 1;
             }
-            push(&mut job, &chars[start..i].iter().collect::<String>(), C_STRING);
+            push(&mut job, &chars[start..i].iter().collect::<String>(), pal.string);
             continue;
         }
         // 数字
@@ -114,7 +155,7 @@ pub fn build_job(text: &str, size: f32) -> LayoutJob {
             {
                 i += 1;
             }
-            push(&mut job, &chars[start..i].iter().collect::<String>(), C_NUMBER);
+            push(&mut job, &chars[start..i].iter().collect::<String>(), pal.number);
             continue;
         }
         // 标识符 / 关键字
@@ -130,25 +171,25 @@ pub fn build_job(text: &str, size: f32) -> LayoutJob {
                     let kw: String = word.chars().take(kw_len).collect();
                     let rest: String = word.chars().skip(kw_len).collect();
                     push(&mut job, &kw, color);
-                    push(&mut job, &rest, C_TEXT);
+                    push(&mut job, &rest, pal.text);
                     continue;
                 }
             }
             let color = if keywords().contains(word.as_str()) {
-                C_KEYWORD
+                pal.keyword
             } else if builtins().contains(word.as_str()) {
-                C_BUILTIN
+                pal.builtin
             } else {
-                C_TEXT
+                pal.text
             };
             push(&mut job, &word, color);
             continue;
         }
         // 其它符号
         if "+-*/%=<>!&|?:,.;()[]{}".contains(c) {
-            push(&mut job, &c.to_string(), C_OP);
+            push(&mut job, &c.to_string(), pal.op);
         } else {
-            push(&mut job, &c.to_string(), C_TEXT);
+            push(&mut job, &c.to_string(), pal.text);
         }
         i += 1;
     }
@@ -162,10 +203,11 @@ fn match_prefix(word: &str) -> Option<(usize, Color32)> {
         return None;
     }
     let mut best: Option<(usize, Color32)> = None;
+    let kw_color = palette().keyword;
     for len in 1..chars.len() {
         let prefix: String = chars[..len].iter().collect();
         if keywords().contains(prefix.as_str()) {
-            best = Some((len, C_KEYWORD));
+            best = Some((len, kw_color));
         }
     }
     best
@@ -177,6 +219,8 @@ pub struct Highlighter {
     cache_key: u64,
     cache: Option<Arc<egui::Galley>>,
     font_size: f32,
+    /// 缓存对应的配色模式，切换主题后强制重排
+    cache_light: bool,
 }
 
 impl Highlighter {
@@ -185,6 +229,7 @@ impl Highlighter {
             cache_key: 0,
             cache: None,
             font_size,
+            cache_light: is_light(),
         }
     }
 
@@ -192,12 +237,14 @@ impl Highlighter {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         text.hash(&mut hasher);
         wrap_width.to_bits().hash(&mut hasher);
+        is_light().hash(&mut hasher);
         let key = hasher.finish();
-        if key != self.cache_key || self.cache.is_none() {
+        if key != self.cache_key || self.cache.is_none() || self.cache_light != is_light() {
             let mut job = build_job(text, self.font_size);
             job.wrap.max_width = wrap_width;
             self.cache = Some(ui.painter().layout_job(job));
             self.cache_key = key;
+            self.cache_light = is_light();
         }
         self.cache.clone().unwrap()
     }

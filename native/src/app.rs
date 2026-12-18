@@ -12,6 +12,7 @@ use serde_json::Value;
 
 use crate::bridge::{Bridge, Cmd, Kind, Reply, Val};
 use crate::generated;
+use crate::util::parse_color;
 use crate::highlight::Highlighter;
 use crate::widgets::{self, Store};
 
@@ -251,10 +252,23 @@ pub struct Ide {
     font_note: Option<String>,
     /// 有新输出时把控制台滚到最底部
     scroll_console: bool,
+    /// 编辑器配色序号（0 深灰 / 1 纯黑 / 2 护眼 / 3 暖夜 / 4 浅色）
+    bg_theme: usize,
+    /// 首次运行时把全局样式固定成深色
+    base_ready: bool,
     seq: usize,
 }
 
 const WELCOME: &str = "# 欢迎使用 YumiLang，按 F5 运行这段程序\n打印 \"你好，世界！\"\n\n# 想开窗口？试试「示例」菜单里的窗口程序\n名字 是 \"小羽\"\n打印 \"很高兴认识你，{名字}！\"";
+
+/// 编辑器可选背景：名称、面板色、次级面板色、输入框底色
+const EDITOR_THEMES: [(&str, (u8, u8, u8), (u8, u8, u8), (u8, u8, u8)); 5] = [
+    ("深灰", (27, 27, 27), (32, 32, 32), (16, 16, 16)),
+    ("纯黑", (0, 0, 0), (11, 11, 11), (0, 0, 0)),
+    ("护眼", (28, 36, 28), (34, 44, 34), (16, 24, 16)),
+    ("暖夜", (36, 29, 24), (44, 36, 29), (23, 17, 13)),
+    ("浅色", (246, 247, 249), (255, 255, 255), (255, 255, 255)),
+];
 
 impl Ide {
     pub fn new(font_note: Option<String>) -> Self {
@@ -280,7 +294,73 @@ impl Ide {
             close_confirm: None,
             font_note,
             scroll_console: false,
+            bg_theme: 0,
+            base_ready: false,
             seq: 0,
+        }
+    }
+
+    /// 把当前配色套到这一帧的界面上
+    ///
+    /// 只改这一帧的局部样式，不动全局主题：实测全局切换 Visuals 后，
+    /// 编辑器里的文字会有一帧画不出来，要等输入或缩放才恢复。
+    fn apply_theme(&mut self, ui: &mut Ui) {
+        let idx = self.bg_theme.min(EDITOR_THEMES.len() - 1);
+        let (_, panel, window, input) = EDITOR_THEMES[idx];
+        let light = idx == 4;
+        // 代码高亮跟着换深浅配色
+        crate::highlight::set_light(light);
+
+        let panel = Color32::from_rgb(panel.0, panel.1, panel.2);
+        let window = Color32::from_rgb(window.0, window.1, window.2);
+        let input = Color32::from_rgb(input.0, input.1, input.2);
+        let v = ui.visuals_mut();
+        v.panel_fill = panel;
+        v.window_fill = window;
+        v.extreme_bg_color = input;
+        v.faint_bg_color = window;
+        if light {
+            v.override_text_color = Some(Color32::from_rgb(32, 32, 32));
+            v.window_stroke = egui::Stroke::new(1.0, Color32::from_rgb(205, 208, 214));
+            v.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0, Color32::from_rgb(90, 92, 96));
+            v.widgets.noninteractive.bg_fill = panel;
+            v.widgets.noninteractive.weak_bg_fill = panel;
+            v.widgets.inactive.fg_stroke = egui::Stroke::new(1.0, Color32::from_rgb(40, 40, 40));
+            v.widgets.inactive.bg_fill = Color32::from_rgb(228, 231, 236);
+            v.widgets.inactive.weak_bg_fill = Color32::from_rgb(232, 235, 240);
+            v.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, Color32::from_rgb(198, 202, 208));
+            v.widgets.hovered.fg_stroke = egui::Stroke::new(1.0, Color32::from_rgb(20, 20, 20));
+            v.widgets.hovered.bg_fill = Color32::from_rgb(214, 223, 236);
+            v.widgets.hovered.weak_bg_fill = Color32::from_rgb(218, 226, 240);
+            v.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, Color32::from_rgb(160, 170, 185));
+            v.widgets.active.fg_stroke = egui::Stroke::new(1.0, Color32::BLACK);
+            v.widgets.active.bg_fill = Color32::from_rgb(200, 212, 232);
+            v.widgets.active.weak_bg_fill = Color32::from_rgb(204, 216, 236);
+            v.widgets.active.bg_stroke = egui::Stroke::new(1.0, Color32::from_rgb(150, 160, 176));
+            v.selection.bg_fill = Color32::from_rgb(181, 206, 244);
+            v.selection.stroke = egui::Stroke::new(1.0, Color32::from_rgb(30, 30, 30));
+            v.hyperlink_color = Color32::from_rgb(0, 90, 200);
+        } else {
+            v.override_text_color = Some(Color32::from_rgb(214, 214, 214));
+            v.window_stroke = egui::Stroke::new(1.0, Color32::from_rgb(60, 60, 60));
+            v.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0, Color32::from_rgb(150, 150, 150));
+            v.widgets.noninteractive.bg_fill = panel;
+            v.widgets.noninteractive.weak_bg_fill = panel;
+            v.widgets.inactive.fg_stroke = egui::Stroke::new(1.0, Color32::from_rgb(214, 214, 214));
+            v.widgets.inactive.bg_fill = Color32::from_rgb(45, 45, 45);
+            v.widgets.inactive.weak_bg_fill = Color32::from_rgb(45, 45, 45);
+            v.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, Color32::from_rgb(70, 70, 70));
+            v.widgets.hovered.fg_stroke = egui::Stroke::new(1.0, Color32::from_rgb(240, 240, 240));
+            v.widgets.hovered.bg_fill = Color32::from_rgb(60, 60, 60);
+            v.widgets.hovered.weak_bg_fill = Color32::from_rgb(56, 56, 56);
+            v.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, Color32::from_rgb(96, 96, 96));
+            v.widgets.active.fg_stroke = egui::Stroke::new(1.0, Color32::WHITE);
+            v.widgets.active.bg_fill = Color32::from_rgb(70, 70, 70);
+            v.widgets.active.weak_bg_fill = Color32::from_rgb(66, 66, 66);
+            v.widgets.active.bg_stroke = egui::Stroke::new(1.0, Color32::from_rgb(110, 110, 110));
+            v.selection.bg_fill = Color32::from_rgb(38, 79, 120);
+            v.selection.stroke = egui::Stroke::new(1.0, Color32::from_rgb(220, 220, 220));
+            v.hyperlink_color = Color32::from_rgb(110, 170, 255);
         }
     }
 
@@ -308,7 +388,12 @@ impl Ide {
     }
 
     // ---------- 每帧逻辑（窗口不可见时也会被调用） ----------
-    pub fn logic(&mut self, _ctx: &egui::Context) {
+    pub fn logic(&mut self, ctx: &egui::Context) {
+        if !self.base_ready {
+            // 固定用深色底样式，弹窗和滚动条不会跟着系统主题跳
+            ctx.set_theme(egui::Theme::Dark);
+            self.base_ready = true;
+        }
         let mut lines: Vec<String> = Vec::new();
         let mut finished = false;
         if let Some(run) = &mut self.run {
@@ -542,6 +627,10 @@ impl Ide {
     // ---------- 界面 ----------
     pub fn ui(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
+        self.apply_theme(ui);
+        // 顶栏、标签栏、状态栏的底色跟随当前配色（这几处面板是透明的，不填会露出深色底）
+        let theme = EDITOR_THEMES[self.bg_theme.min(EDITOR_THEMES.len() - 1)];
+        let bar_bg = Color32::from_rgb(theme.1 .0, theme.1 .1, theme.1 .2);
 
         // 弹窗
         if let Some(mut dialog) = self.dialog.take() {
@@ -629,7 +718,11 @@ impl Ide {
 
         // 顶部菜单
         egui::Panel::top("yumi-menu")
-            .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(6, 3)))
+            .frame(
+                egui::Frame::NONE
+                    .fill(bar_bg)
+                    .inner_margin(egui::Margin::symmetric(6, 3)),
+            )
             .show(ui, |ui| {
                 egui::MenuBar::new().ui(ui, |ui| {
                     ui.menu_button("文件", |ui| {
@@ -686,6 +779,15 @@ impl Ide {
                             }
                         }
                     });
+                    ui.menu_button("设置", |ui| {
+                        ui.label(RichText::new("背景颜色").size(12.0).weak());
+                        for (i, (name, ..)) in EDITOR_THEMES.iter().enumerate() {
+                            if ui.radio(self.bg_theme == i, *name).clicked() {
+                                self.bg_theme = i;
+                                ui.close();
+                            }
+                        }
+                    });
                     ui.menu_button("帮助", |ui| {
                         if ui.button("语法速查").clicked() {
                             self.help = true;
@@ -710,7 +812,11 @@ impl Ide {
 
         // 底部状态栏
         egui::Panel::bottom("yumi-status")
-            .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(8, 2)))
+            .frame(
+                egui::Frame::NONE
+                    .fill(bar_bg)
+                    .inner_margin(egui::Margin::symmetric(8, 2)),
+            )
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(&self.status).size(12.0).weak());
@@ -796,7 +902,11 @@ impl Ide {
 
         // 标签栏
         egui::Panel::top("yumi-tabs")
-            .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(4, 2)))
+            .frame(
+                egui::Frame::NONE
+                    .fill(bar_bg)
+                    .inner_margin(egui::Margin::symmetric(4, 2)),
+            )
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     let mut to_close = None;
@@ -1004,6 +1114,7 @@ pub struct Host {
     clipboard: Option<arboard::Clipboard>,
     clip_fallback: String,
     root_hidden: bool,
+    theme_ready: bool,
 }
 
 impl Host {
@@ -1028,12 +1139,18 @@ impl Host {
                 clipboard: None,
                 clip_fallback: String::new(),
                 root_hidden: false,
+                theme_ready: false,
             },
             bridge,
         )
     }
 
     pub fn logic(&mut self, ctx: &egui::Context) {
+        // 固定用深色控件，避免跟随系统主题变化导致窗口忽明忽暗
+        if !self.theme_ready {
+            ctx.set_visuals(egui::Visuals::dark());
+            self.theme_ready = true;
+        }
         // 运行程序时不需要编辑器主窗口，把它藏起来（某些窗口管理器会忽略初始的隐藏设置）
         if !self.root_hidden {
             ctx.send_viewport_cmd(ViewportCommand::Visible(false));
@@ -1614,6 +1731,7 @@ pub fn draw_windows(ctx: &egui::Context, host: &Host) {
         topmost: bool,
         fullscreen: bool,
         maximized: bool,
+        background: Option<Color32>,
     }
 
     let windows: Vec<WinView> = {
@@ -1634,6 +1752,13 @@ pub fn draw_windows(ctx: &egui::Context, host: &Host) {
                 topmost: w.topmost,
                 fullscreen: w.fullscreen,
                 maximized: w.maximized,
+                background: shared
+                    .store
+                    .widgets
+                    .get(&w.id)
+                    .and_then(|wid| wid.props.background.clone())
+                    .as_deref()
+                    .and_then(|c| parse_color(c, None)),
             })
             .collect()
     };
@@ -1649,7 +1774,8 @@ pub fn draw_windows(ctx: &egui::Context, host: &Host) {
             .with_resizable(v.resizable)
             .with_decorations(v.decorated)
             .with_fullscreen(v.fullscreen)
-            .with_maximized(v.maximized);
+            .with_maximized(v.maximized)
+            .with_transparent(false);
         if v.topmost {
             builder = builder.with_always_on_top();
         }
@@ -1711,11 +1837,26 @@ pub fn draw_windows(ctx: &egui::Context, host: &Host) {
             {
                 let mut s = shared.lock().unwrap();
                 let mut store = std::mem::take(&mut s.store);
-                egui::Frame::central_panel(ui.style())
-                    .inner_margin(egui::Margin::same(10))
-                    .show(ui, |ui| {
-                        widgets::draw(ui, &mut store, id, &mut events);
-                    });
+                let mut frame = egui::Frame::central_panel(ui.style())
+                    .inner_margin(egui::Margin::same(10));
+                if let Some(bg) = v.background {
+                    let bright = bg.r() as u32 + bg.g() as u32 + bg.b() as u32 > 420;
+                    if bright {
+                        *ui.visuals_mut() = egui::Visuals::light();
+                    }
+                    ui.visuals_mut().panel_fill = bg;
+                    ui.visuals_mut().extreme_bg_color = if bright {
+                        Color32::from_rgb(236, 239, 244)
+                    } else {
+                        bg.linear_multiply(0.82)
+                    };
+                    frame = frame.fill(bg);
+                }
+                frame.show(ui, |ui| {
+                    // 关键：让背景铺满整个窗口，避免只画到内容高度造成“半透明”
+                    ui.set_min_size(ui.available_size());
+                    widgets::draw(ui, &mut store, id, &mut events);
+                });
                 s.store = store;
             }
             if !events.is_empty() {
