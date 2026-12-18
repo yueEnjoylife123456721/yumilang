@@ -119,11 +119,17 @@ jobs:
           node-version: '20'
       - run: node --test tests/*.test.js
 
-  # 打标签（v1.4.0 这类）时，把可执行文件挂到 GitHub Release 的 Assets 里
+  # 打标签（v1.5.0 这类）时，把可执行文件挂到 GitHub Release 的 Assets 里
   release:
     name: 上传到 Release
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, windows, test, packages]
+    # 等三个平台的产物都上传完再发布；macOS 构建失败时仍然发布其它平台
+    if: >-
+      always() && startsWith(github.ref, 'refs/tags/v') &&
+      needs.linux.result == 'success' &&
+      needs.windows.result == 'success' &&
+      needs.test.result == 'success' &&
+      needs.packages.result == 'success'
+    needs: [linux, windows, macos, test, packages]
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -40,8 +40,9 @@
 | Fedora / RHEL / openSUSE | `yumi-1.5.0-1.x86_64.rpm` | `sudo dnf install ./yumi-1.5.0-1.x86_64.rpm` |
 | Alpine | `yumi_1.5.0_x86_64.apk` | `sudo apk add --allow-untrusted ./yumi_1.5.0_x86_64.apk` |
 | Arch / Manjaro | `yumi-1.5.0-1-x86_64.pkg.tar.zst` | `sudo pacman -U yumi-1.5.0-1-x86_64.pkg.tar.zst` |
-| 任意 Linux | `yumi-linux-x64.tar.gz` | 解压得到 `yumi`，放哪都能跑 |
+| 任意 Linux | `yumi-1.5.0-linux-x86_64` 或 `yumi-linux-x64.tar.gz` | 解压得到 `yumi`，放哪都能跑 |
 | Windows | `yumi-windows-x64.zip` | 解压得到 `yumi.exe` |
+| macOS（Apple 芯片） | `yumi-macos-arm64.tar.gz` | 解压得到 `yumi`，首次运行如被拦截，在「系统设置 → 隐私与安全性」里允许 |
 
 装好后终端输入 `yumi`，或在应用菜单里找到 **YumiLang**（安装包自带图标与桌面项）。
 
