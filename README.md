@@ -31,13 +31,26 @@
 
 ### 拿到可执行文件
 
-从 [Releases](https://github.com/yueEnjoylife123456721/yumilang/releases) 下载对应平台的压缩包，解压后得到 `yumi` / `yumi.exe`，放到任意目录就能用（想加进 PATH 也可以）。
+从 [Releases](https://github.com/yueEnjoylife123456721/yumilang/releases) 下载对应平台的包：
+
+| 系统 | 文件 | 装法 |
+| --- | --- | --- |
+| Debian / Ubuntu | `yumi_1.4.0_amd64.deb` | `sudo apt install ./yumi_1.4.0_amd64.deb` |
+| Fedora / RHEL / openSUSE | `yumi-1.4.0-1.x86_64.rpm` | `sudo dnf install ./yumi-1.4.0-1.x86_64.rpm` |
+| Alpine | `yumi_1.4.0_x86_64.apk` | `sudo apk add --allow-untrusted ./yumi_1.4.0_x86_64.apk` |
+| Arch / Manjaro | `yumi-1.4.0-1-x86_64.pkg.tar.zst` | `sudo pacman -U yumi-1.4.0-1-x86_64.pkg.tar.zst` |
+| 任意 Linux | `yumi-linux-x64.tar.gz` | 解压得到 `yumi`，放哪都能跑 |
+| Windows | `yumi-windows-x64.zip` | 解压得到 `yumi.exe` |
+
+装好后终端输入 `yumi`，或在应用菜单里找到 **YumiLang**（安装包自带图标与桌面项）。
 
 也可以自己构建（需要 Rust 1.85+）：
 
 ```bash
 npm run native     # 生成内嵌语言核心 + cargo build --release
 # 产物：native/target/release/yumi（Windows 为 yumi.exe）
+
+tools/package-linux.sh   # 额外打包 deb / rpm / apk / archlinux（需要 nfpm）
 ```
 
 ### 用法

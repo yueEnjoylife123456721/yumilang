@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=YumiLang
+Name[zh_CN]=YumiLang 桌面版
+GenericName=中文编程语言
+GenericName[zh_CN]=中文编程语言
+Comment=中文编程语言的编辑器与运行器
+Comment[zh_CN]=写好就能跑，窗口就是系统窗口
+Exec=yumi
+Icon=yumi
+Terminal=false
+Categories=Development;IDE;
+Keywords=yumi;yumilang;中文编程;IDE;
+StartupWMClass=YumiLang

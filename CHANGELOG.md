@@ -26,6 +26,7 @@
 ### 工程
 - 新增 GitHub Actions 工作流：Linux / Windows / macOS 三平台构建产物 + 语言核心测试。
 - 打标签时自动把可执行文件上传到 GitHub Release 的 Assets；macOS 运行器不可用时不影响其它平台发版。
+- 新增 Linux 安装包：deb / rpm / apk / archlinux 四种格式（nfpm + `tools/package-linux.sh`），包含 `/usr/bin/yumi`、桌面项与 256×256 图标。
 - 没有 Python + tkinter 的环境里，已弃用窗口宿主的用例自动跳过，不再误报失败。
 - 版本号统一到 1.4.0（`VERSION`、`package.json`、核心导出）。
 

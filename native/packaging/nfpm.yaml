@@ -1,0 +1,46 @@
+# 用 nfpm 一次生成 deb / rpm / apk / archlinux 四种安装包
+# 用法：tools/package-linux.sh [可执行文件路径]（需要先安装 nfpm）
+name: yumi
+arch: amd64
+platform: linux
+version: ${VERSION}
+section: devel
+priority: optional
+maintainer: YumiLang <yueEnjoylife123456721@users.noreply.github.com>
+vendor: YumiLang
+homepage: https://github.com/yueEnjoylife123456721/yumilang
+license: MIT
+description: |
+  YumiLang 桌面版：中文编程语言的编辑器与运行器。
+  单个可执行文件，双击即开编辑器，写完按 F5 运行；
+  语言里的「窗口()」都是真实的系统窗口，不依赖浏览器内核。
+  不需要 Node、Python、Electron 或任何运行时环境。
+
+contents:
+  # 由 tools/package-linux.sh 把可执行文件放到这个位置（相对仓库根目录）
+  - src: native/target/packaging/yumi
+    dst: /usr/bin/yumi
+    file_info:
+      mode: 0755
+  - src: native/packaging/yumi.desktop
+    dst: /usr/share/applications/yumi.desktop
+  - src: native/packaging/yumi.png
+    dst: /usr/share/icons/hicolor/256x256/apps/yumi.png
+
+overrides:
+  deb:
+    depends:
+      - libgl1
+      - libxkbcommon-x11-0
+  rpm:
+    depends:
+      - mesa-libGL
+      - libxkbcommon-x11
+  apk:
+    depends:
+      - mesa-gl
+      - libxkbcommon
+  archlinux:
+    depends:
+      - libgl
+      - libxkbcommon-x11

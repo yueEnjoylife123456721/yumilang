@@ -78,6 +78,37 @@ jobs:
           path: yumi-macos-arm64.tar.gz
           if-no-files-found: error
 
+
+  # 把 Linux 可执行文件打成 deb / rpm / apk / archlinux 安装包
+  packages:
+    name: linux-packages
+    needs: [linux]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-x64
+          path: ci
+      - name: 解包出可执行文件
+        run: |
+          tar xzf ci/yumi-linux-x64.tar.gz -C ci
+          chmod +x ci/yumi
+          ./ci/yumi --version
+      - name: 安装 nfpm
+        run: |
+          curl -sSL -o nfpm.tgz https://github.com/goreleaser/nfpm/releases/download/v2.43.0/nfpm_2.43.0_Linux_x86_64.tar.gz
+          tar xzf nfpm.tgz nfpm
+          sudo install -m 0755 nfpm /usr/local/bin/nfpm
+          nfpm --version | head -1
+      - name: 生成安装包
+        run: tools/package-linux.sh ci/yumi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-packages
+          path: native/target/packages/*
+          if-no-files-found: error
+
   test:
     name: 语言核心测试
     runs-on: ubuntu-latest
@@ -92,7 +123,7 @@ jobs:
   release:
     name: 上传到 Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, windows, test]
+    needs: [linux, windows, test, packages]
     runs-on: ubuntu-latest
     permissions:
       contents: write
