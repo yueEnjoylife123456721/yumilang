@@ -30,6 +30,7 @@
       运行: 'run', 关闭: 'close', 清空: 'clear', 关闭时: 'onClose', 尺寸: 'size', 聚焦: 'focus',
       居中: 'center', 置顶: 'ontop', 全屏: 'fullscreen', 最大化: 'maximize',
       可调整: 'resizable', 无边框: 'decorated', 最小尺寸: 'minsize', 图标: 'icon', 按键时: 'onKey',
+      每帧: 'frame',
     },
     按钮: { 点击: 'click', 双击: 'double', 聚焦: 'focus' },
     标签: { 点击: 'click', 双击: 'double' },
@@ -61,11 +62,15 @@
 
   const COMMON_METHODS = { 隐藏: 'hide', 显示: 'show', 启用: 'enable', 禁用: 'disable', 聚焦: 'focus' };
 
+  // 画布上只改画面、不返回结果的操作
+  const CANVAS_OPS = new Set(['line', 'rect', 'circle', 'oval', 'polyline', 'polygon', 'text', 'clear']);
+
   const EVENTS = {
     点击: 'click', 双击: 'double', 输入时: 'input', 改变时: 'change',
     选择时: 'select', 关闭时: 'close', 改变: 'change',
     按键时: 'key', 移动时: 'move', 按下时: 'down', 释放时: 'up', 滚轮时: 'wheel',
     菜单选择时: 'menu', 右键菜单: 'menu', 切换时: 'change',
+    每帧: 'frame',
   };
 
   const isWidget = (v) => !!v && typeof v === 'object' && v.__gui === true;
@@ -105,6 +110,12 @@
     try { res = JSON.parse(raw); } catch { fail('窗口通信失败'); }
     if (res && res.ok === false) fail(res.error || '窗口操作失败');
     return res || {};
+  };
+
+  // 只投递不等待：画布绘制这类没有返回值的操作，连续发出去后界面一次画完，
+  // 动画时不会因为每次绘制都等一轮界面刷新而掉帧
+  const send = (msg) => {
+    try { __yumi_post(JSON.stringify(plain(msg))); } catch { /* 忽略 */ }
   };
 
   class Widget {
@@ -280,6 +291,11 @@
         const [prop, value] = map[action];
         rpc({ op: 'set', id: widget.id, prop, value });
         return widget;
+      }
+      // 画布的绘制操作没有返回值，直接投递即可
+      if (widget.type === '画布' && CANVAS_OPS.has(action)) {
+        send({ op: 'call', id: widget.id, method: action, args: plain(args) });
+        return null;
       }
       rpc({ op: 'call', id: widget.id, method: action, args: plain(args) });
       const chain = ['center', 'ontop', 'fullscreen', 'maximize', 'resizable', 'decorated', 'minsize', 'icon', 'size', 'focus'];

@@ -24,6 +24,8 @@ pub trait Io: Send + Sync {
     fn output(&self, line: &str);
     fn input(&self, prompt: &str) -> String;
     fn rpc(&self, req: Value) -> Result<Option<Value>, String>;
+    /// 只投递、不等回复；没有窗口时什么都不做
+    fn post(&self, _req: Value) {}
     fn next_event(&self) -> Option<String>;
     fn error(&self, text: &str);
     fn done(&self);
@@ -75,15 +77,22 @@ pub struct GuiIo {
     pub bridge: Arc<Bridge>,
 }
 
-impl GuiIo {
-    fn call(&self, build: impl FnOnce(mpsc::Sender<Reply>) -> Cmd) -> Result<Option<Value>, String> {
-        let (tx, rx) = mpsc::channel();
-        self.bridge.send(build(tx));
-        match rx.recv() {
-            Ok(Ok(v)) => Ok(Some(v.to_json())),
-            Ok(Err(e)) => Err(e),
-            Err(_) => Err("窗口已经关闭".to_string()),
-        }
+fn gui_call(
+    bridge: &Bridge,
+    wait: bool,
+    build: impl FnOnce(mpsc::Sender<Reply>) -> Cmd,
+) -> Result<Option<Value>, String> {
+    let (tx, rx) = mpsc::channel();
+    if wait {
+        bridge.send(build(tx));
+    } else {
+        bridge.send_quiet(build(tx));
+        return Ok(None);
+    }
+    match rx.recv() {
+        Ok(Ok(v)) => Ok(Some(v.to_json())),
+        Ok(Err(e)) => Err(e),
+        Err(_) => Err("窗口已经关闭".to_string()),
     }
 }
 
@@ -103,97 +112,11 @@ impl Io for GuiIo {
     }
 
     fn rpc(&self, req: Value) -> Result<Option<Value>, String> {
-        let op = req.get("op").and_then(|v| v.as_str()).unwrap_or("");
-        let id = req.get("id").and_then(|v| v.as_u64()).unwrap_or(0);
-        match op {
-            "create" => {
-                let parent = req.get("parent").and_then(|v| v.as_u64()).unwrap_or(0);
-                let kind_name = req.get("type").and_then(|v| v.as_str()).unwrap_or("");
-                let kind = Kind::parse(kind_name).ok_or_else(|| format!("不支持的控件：{kind_name}"))?;
-                let props = Props::from_json(req.get("props").unwrap_or(&Value::Null));
-                self.call(|reply| Cmd::Create {
-                    id,
-                    parent,
-                    kind,
-                    props,
-                    reply,
-                })
-            }
-            "set" => {
-                let prop = req.get("prop").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                let value = Val::from_json(req.get("value").unwrap_or(&Value::Null));
-                self.call(|reply| Cmd::Set {
-                    id,
-                    prop,
-                    value,
-                    reply,
-                })
-            }
-            "get" => {
-                let prop = req.get("prop").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                self.call(|reply| Cmd::Get { id, prop, reply })
-            }
-            "bind" => {
-                let event = req.get("event").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                let token = req.get("token").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                self.call(|reply| Cmd::Bind {
-                    id,
-                    event,
-                    token,
-                    reply,
-                })
-            }
-            "call" => {
-                let method = req.get("method").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                let args = req
-                    .get("args")
-                    .and_then(|v| v.as_array())
-                    .map(|items| items.iter().map(Val::from_json).collect())
-                    .unwrap_or_default();
-                self.call(|reply| Cmd::Call {
-                    id,
-                    method,
-                    args,
-                    reply,
-                })
-            }
-            "dialog" => {
-                let kind = req.get("kind").and_then(|v| v.as_str()).unwrap_or("alert").to_string();
-                let message = req.get("message").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                let title = req.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                let default = req.get("default").and_then(|v| v.as_str()).map(|s| s.to_string());
-                self.call(|reply| Cmd::Dialog {
-                    kind,
-                    message,
-                    title,
-                    default,
-                    reply,
-                })
-            }
-            "timer" => {
-                let ms = req.get("ms").and_then(|v| v.as_u64()).unwrap_or(100);
-                let token = req.get("token").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                let repeat = req.get("repeat").and_then(|v| v.as_bool()).unwrap_or(false);
-                self.call(|reply| Cmd::Timer {
-                    ms,
-                    token,
-                    repeat,
-                    reply,
-                })
-            }
-            "timer_stop" => {
-                let token = req.get("token").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                self.call(|reply| Cmd::TimerStop { token, reply })
-            }
-            "run" => self.call(|reply| Cmd::Run { reply }),
-            "quit" => self.call(|reply| Cmd::Quit { id, reply }),
-            "clipboard_set" => {
-                let text = req.get("text").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                self.call(|reply| Cmd::ClipboardSet { text, reply })
-            }
-            "clipboard_get" => self.call(|reply| Cmd::ClipboardGet { reply }),
-            other => Err(format!("窗口协议不认识的操作：{other}")),
-        }
+        gui_rpc(&self.bridge, req, true)
+    }
+
+    fn post(&self, req: Value) {
+        let _ = gui_rpc(&self.bridge, req, false);
     }
 
     fn next_event(&self) -> Option<String> {
@@ -301,6 +224,16 @@ fn install(ctx: &rquickjs::Ctx<'_>, io: Arc<dyn Io>) -> rquickjs::Result<()> {
         }),
     )?;
 
+    let post_io = io.clone();
+    globals.set(
+        "__yumi_post",
+        Function::new(ctx.clone(), move |req: String| {
+            if let Ok(parsed) = serde_json::from_str::<Value>(&req) {
+                post_io.post(parsed);
+            }
+        }),
+    )?;
+
     let ev_io = io.clone();
     globals.set(
         "__yumi_next_event",
@@ -367,3 +300,97 @@ fn fs_op(op: &str, a: &str, b: &str) -> Result<Value, String> {
         other => Err(format!("不认识的文件操作：{other}")),
     }
 }
+
+fn gui_rpc(bridge: &Bridge, req: Value, wait: bool) -> Result<Option<Value>, String> {
+    let op = req.get("op").and_then(|v| v.as_str()).unwrap_or("");
+    let id = req.get("id").and_then(|v| v.as_u64()).unwrap_or(0);
+    match op {
+        "create" => {
+            let parent = req.get("parent").and_then(|v| v.as_u64()).unwrap_or(0);
+            let kind_name = req.get("type").and_then(|v| v.as_str()).unwrap_or("");
+            let kind = Kind::parse(kind_name).ok_or_else(|| format!("不支持的控件：{kind_name}"))?;
+            let props = Props::from_json(req.get("props").unwrap_or(&Value::Null));
+            gui_call(bridge, wait, |reply| Cmd::Create {
+                id,
+                parent,
+                kind,
+                props,
+                reply,
+            })
+        }
+        "set" => {
+            let prop = req.get("prop").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let value = Val::from_json(req.get("value").unwrap_or(&Value::Null));
+            gui_call(bridge, wait, |reply| Cmd::Set {
+                id,
+                prop,
+                value,
+                reply,
+            })
+        }
+        "get" => {
+            let prop = req.get("prop").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            gui_call(bridge, wait, |reply| Cmd::Get { id, prop, reply })
+        }
+        "bind" => {
+            let event = req.get("event").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let token = req.get("token").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            gui_call(bridge, wait, |reply| Cmd::Bind {
+                id,
+                event,
+                token,
+                reply,
+            })
+        }
+        "call" => {
+            let method = req.get("method").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let args = req
+                .get("args")
+                .and_then(|v| v.as_array())
+                .map(|items| items.iter().map(Val::from_json).collect())
+                .unwrap_or_default();
+            gui_call(bridge, wait, |reply| Cmd::Call {
+                id,
+                method,
+                args,
+                reply,
+            })
+        }
+        "dialog" => {
+            let kind = req.get("kind").and_then(|v| v.as_str()).unwrap_or("alert").to_string();
+            let message = req.get("message").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let title = req.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let default = req.get("default").and_then(|v| v.as_str()).map(|s| s.to_string());
+            gui_call(bridge, wait, |reply| Cmd::Dialog {
+                kind,
+                message,
+                title,
+                default,
+                reply,
+            })
+        }
+        "timer" => {
+            let ms = req.get("ms").and_then(|v| v.as_u64()).unwrap_or(100);
+            let token = req.get("token").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let repeat = req.get("repeat").and_then(|v| v.as_bool()).unwrap_or(false);
+            gui_call(bridge, wait, |reply| Cmd::Timer {
+                ms,
+                token,
+                repeat,
+                reply,
+            })
+        }
+        "timer_stop" => {
+            let token = req.get("token").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            gui_call(bridge, wait, |reply| Cmd::TimerStop { token, reply })
+        }
+        "run" => gui_call(bridge, wait, |reply| Cmd::Run { reply }),
+        "quit" => gui_call(bridge, wait, |reply| Cmd::Quit { id, reply }),
+        "clipboard_set" => {
+            let text = req.get("text").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            gui_call(bridge, wait, |reply| Cmd::ClipboardSet { text, reply })
+        }
+        "clipboard_get" => gui_call(bridge, wait, |reply| Cmd::ClipboardGet { reply }),
+        other => Err(format!("窗口协议不认识的操作：{other}")),
+    }
+    }

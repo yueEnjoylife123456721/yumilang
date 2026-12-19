@@ -1067,6 +1067,7 @@ const CHEATSHEET: &str = r##"变量
   菜单项(文件, "退出", "Ctrl+Q").点击(退出程序)
   控件.提示 是 "悬停说明"          控件.菜单 是 ["复制", "粘贴"]
   窗口.居中()  窗口.置顶(真)  窗口.全屏(真)  窗口.按键时(f)
+  窗口.每帧(f)              每秒约 60 次刷新，f 收到 {dt, t, w, h}
   窗口.运行()                进入窗口事件循环
 
 对话框
@@ -1101,6 +1102,10 @@ struct HostUi {
     bridge: Arc<Bridge>,
     quit: bool,
     next_id: u64,
+    /// 程序启动时刻，用来给「每帧」回调算出运行了多少秒
+    start: std::time::Instant,
+    /// 每个窗口上一次发出「每帧」事件的时刻，用来算真实帧间隔
+    frame_at: std::collections::HashMap<u64, std::time::Instant>,
 }
 
 pub struct Host {
@@ -1126,6 +1131,8 @@ impl Host {
             bridge: bridge.clone(),
             quit: false,
             next_id: 1_000_000,
+            start: std::time::Instant::now(),
+            frame_at: std::collections::HashMap::new(),
         }));
         (
             Host {
@@ -1732,6 +1739,8 @@ pub fn draw_windows(ctx: &egui::Context, host: &Host) {
         fullscreen: bool,
         maximized: bool,
         background: Option<Color32>,
+        /// 这个窗口是否绑定了「每帧」回调
+        has_frame: bool,
     }
 
     let windows: Vec<WinView> = {
@@ -1759,12 +1768,29 @@ pub fn draw_windows(ctx: &egui::Context, host: &Host) {
                     .and_then(|wid| wid.props.background.clone())
                     .as_deref()
                     .and_then(|c| parse_color(c, None)),
+                has_frame: shared
+                    .store
+                    .widgets
+                    .get(&w.id)
+                    .map(|wid| wid.events.contains_key("frame"))
+                    .unwrap_or(false),
             })
             .collect()
     };
 
+    // 有动画窗口时，投递类操作不再各自请求刷新，统一跟着每帧的节奏走
+    {
+        let any = windows.iter().any(|w| w.has_frame);
+        let bridge = host.shared.lock().unwrap().bridge.clone();
+        bridge.set_frames_active(any);
+        if any {
+            bridge.ensure_ticker();
+        }
+    }
+
     for (index, v) in windows.into_iter().enumerate() {
         let shared = host.shared.clone();
+        let bridge = host.bridge.clone();
         let is_first = index == 0;
         let id = v.id;
         let mut builder = egui::ViewportBuilder::default()
@@ -1882,10 +1908,48 @@ pub fn draw_windows(ctx: &egui::Context, host: &Host) {
                 }
             }
 
+            // 「每帧」回调：有窗口绑定它时，界面按约 60 帧每秒刷新，
+            // 并把这一帧的间隔、运行时间和窗口尺寸一起送过去
+            if v.has_frame {
+                let mut s = shared.lock().unwrap();
+                let token = s
+                    .store
+                    .widgets
+                    .get(&id)
+                    .and_then(|w| w.events.get("frame").cloned());
+                if let Some(token) = token {
+                    let now = std::time::Instant::now();
+                    let gap = s.frame_at.get(&id).map(|t| now.duration_since(*t));
+                    // 按真实时间推进：程序偶尔慢下来时动画不会跟着变慢，也不会因刷新太密而加速
+                    if gap.is_none_or(|g| g >= std::time::Duration::from_millis(15)) {
+                        s.frame_at.insert(id, now);
+                        let dt = gap
+                            .map(|g| g.as_secs_f64())
+                            .unwrap_or(0.016)
+                            .clamp(0.001, 0.1);
+                        let t = now.duration_since(s.start).as_secs_f64();
+                        let (w, h) = match ctx.input(|i| i.viewport().inner_rect.map(|r| r.size())) {
+                            Some(size) => (size.x, size.y),
+                            None => (v.width, v.height),
+                        };
+                        let payload = format!(
+                            "{{\"dt\":{dt:.4},\"t\":{t:.4},\"w\":{w:.1},\"h\":{h:.1}}}"
+                        );
+                        s.bridge
+                            .push_frame(&token, event_json(&token, Some(&Val::Str(payload))));
+                    }
+                }
+            }
+
             if is_first {
                 draw_dialogs(&ctx, &shared);
             }
-            ctx.request_repaint_after(std::time::Duration::from_millis(120));
+            if v.has_frame {
+                // 动画窗口由主窗口的定时器驱动，节奏稳定在每秒 60 次左右
+                bridge.request_repaint_after(std::time::Duration::from_millis(16));
+            } else {
+                ctx.request_repaint_after(std::time::Duration::from_millis(120));
+            }
         });
     }
 }

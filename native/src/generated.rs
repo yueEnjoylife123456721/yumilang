@@ -18,4 +18,5 @@ pub const EXAMPLES: &[(&str, &str)] = &[
     ("10-计数器.yumi", include_str!("../../examples/10-计数器.yumi")),
     ("11-画板.yumi", include_str!("../../examples/11-画板.yumi")),
     ("12-控件大全.yumi", include_str!("../../examples/12-控件大全.yumi")),
+    ("13-动画.yumi", include_str!("../../examples/13-动画.yumi")),
 ];

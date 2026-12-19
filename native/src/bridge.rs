@@ -1,7 +1,7 @@
 // JS 线程 ↔ 界面线程之间的通信层
 // 设计：JS 线程发一条命令后阻塞等回复，界面线程每帧取走所有命令并立刻回包，
 // 这样语言核心的同步写法（创建窗口、读取属性）在原生环境下依然成立。
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{mpsc, Condvar, Mutex};
 
 use serde_json::Value;
@@ -359,8 +359,17 @@ pub enum Cmd {
 pub struct Bridge {
     tx: mpsc::Sender<Cmd>,
     events: Mutex<VecDeque<String>>,
+    /// 每帧事件按回调分开存放：同一个回调只保留最新一帧，
+    /// 程序一时画得慢就自动丢帧，而不是让事件越堆越多。
+    frames: Mutex<HashMap<String, String>>,
     cv: Condvar,
     ctx: Mutex<Option<eframe::egui::Context>>,
+    /// 上一次主动要刷新的时刻，用来把连续投递的操作合并成一次刷新
+    last_repaint: Mutex<std::time::Instant>,
+    /// 是否有窗口在用「每帧」回调：有的话由固定节奏驱动刷新，投递操作不再抢着刷新
+    frames_active: std::sync::atomic::AtomicBool,
+    /// 节奏线程是否已经启动
+    ticker: std::sync::atomic::AtomicBool,
 }
 
 impl Bridge {
@@ -370,8 +379,12 @@ impl Bridge {
             std::sync::Arc::new(Bridge {
                 tx,
                 events: Mutex::new(VecDeque::new()),
+                frames: Mutex::new(HashMap::new()),
                 cv: Condvar::new(),
                 ctx: Mutex::new(None),
+                last_repaint: Mutex::new(std::time::Instant::now()),
+                frames_active: std::sync::atomic::AtomicBool::new(false),
+                ticker: std::sync::atomic::AtomicBool::new(false),
             }),
             rx,
         )
@@ -387,14 +400,64 @@ impl Bridge {
         }
     }
 
+    /// 让主窗口在指定时间后再刷新一次（动画窗口用它保持固定节奏）
+    pub fn request_repaint_after(&self, delay: std::time::Duration) {
+        if let Some(ctx) = self.ctx.lock().unwrap().as_ref() {
+            ctx.request_repaint_after(delay);
+        }
+    }
+
+    /// 界面线程告诉桥接层：当前有没有窗口在用「每帧」回调
+    pub fn set_frames_active(&self, on: bool) {
+        self.frames_active
+            .store(on, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// 启动界面节奏线程：有动画窗口时每 16 毫秒催一次刷新，
+    /// 这样刷新节奏不依赖各平台的定时器精度
+    pub fn ensure_ticker(self: &std::sync::Arc<Self>) {
+        if self.ticker.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
+        let weak = std::sync::Arc::downgrade(self);
+        std::thread::spawn(move || loop {
+            std::thread::sleep(std::time::Duration::from_millis(16));
+            let Some(bridge) = weak.upgrade() else { break };
+            if bridge.frames_active.load(std::sync::atomic::Ordering::Relaxed) {
+                bridge.request_repaint();
+            }
+        });
+    }
+
     pub fn send(&self, cmd: Cmd) {
         let _ = self.tx.send(cmd);
         self.request_repaint();
     }
 
+    /// 只投递、不等待的发送：连续几十条画布操作也只触发一次刷新
+    pub fn send_quiet(&self, cmd: Cmd) {
+        let _ = self.tx.send(cmd);
+        // 动画窗口自己按固定节奏刷新，这些操作跟着下一帧一起画就行
+        if self.frames_active.load(std::sync::atomic::Ordering::Relaxed) {
+            return;
+        }
+        let mut last = self.last_repaint.lock().unwrap();
+        if last.elapsed() >= std::time::Duration::from_millis(8) {
+            *last = std::time::Instant::now();
+            drop(last);
+            self.request_repaint();
+        }
+    }
+
     /// 界面线程 → JS 线程：投递一个事件（JSON）或退出信号（空串）
     pub fn push_event(&self, json: String) {
         self.events.lock().unwrap().push_back(json);
+        self.cv.notify_all();
+    }
+
+    /// 界面线程 → JS 线程：投递「每帧」事件，只保留最新一帧
+    pub fn push_frame(&self, token: &str, json: String) {
+        self.frames.lock().unwrap().insert(token.to_string(), json);
         self.cv.notify_all();
     }
 
@@ -407,6 +470,14 @@ impl Bridge {
                     return None;
                 }
                 return Some(item);
+            }
+            let frame = {
+                let mut frames = self.frames.lock().unwrap();
+                let key = frames.keys().next().cloned();
+                key.and_then(|k| frames.remove(&k))
+            };
+            if let Some(json) = frame {
+                return Some(json);
             }
             q = self.cv.wait(q).unwrap();
         }
