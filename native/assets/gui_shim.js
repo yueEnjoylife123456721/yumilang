@@ -133,6 +133,27 @@
   const Gui = {
     seq: 0,
     callbacks: new Map(),
+    // 当前回调里还没提交的画布绘制操作：控件 id -> [[动作, 参数], ...]
+    pendingCanvas: new Map(),
+    inCallback: false,
+
+    queueCanvas(id, action, args) {
+      let list = this.pendingCanvas.get(id);
+      if (!list) {
+        list = [];
+        this.pendingCanvas.set(id, list);
+      }
+      list.push([action, args]);
+    },
+
+    // 把攒下的绘制一次性交给界面
+    flushCanvas() {
+      if (this.pendingCanvas.size === 0) return;
+      for (const [id, ops] of this.pendingCanvas) {
+        send({ op: 'call', id, method: 'batch', args: [JSON.stringify(ops)] });
+      }
+      this.pendingCanvas.clear();
+    },
 
     // ---------- 创建控件 ----------
     create(typeName, args, ctx) {
@@ -292,9 +313,14 @@
         rpc({ op: 'set', id: widget.id, prop, value });
         return widget;
       }
-      // 画布的绘制操作没有返回值，直接投递即可
+      // 画布的绘制操作先攒着，等这次回调结束再一起提交，
+      // 界面一次画完，既快又不会出现画到一半的画面
       if (widget.type === '画布' && CANVAS_OPS.has(action)) {
-        send({ op: 'call', id: widget.id, method: action, args: plain(args) });
+        if (this.inCallback) {
+          this.queueCanvas(widget.id, action, plain(args));
+        } else {
+          send({ op: 'call', id: widget.id, method: action, args: plain(args) });
+        }
         return null;
       }
       rpc({ op: 'call', id: widget.id, method: action, args: plain(args) });
@@ -313,11 +339,15 @@
         try { m = JSON.parse(line); } catch { continue; }
         const cb = this.callbacks.get(m.token);
         if (!cb) continue;
+        this.inCallback = true;
         try {
           cb.ctx.interpreter.callValue(cb.fn, [m.value === undefined ? null : m.value], { line: 0, col: 0 });
         } catch (e) {
           // 回调里的错误直接显示到输出里，避免整个窗口卡死
           try { __yumi_output(`❌ 窗口回调出错：${e && e.message ? e.message : e}`); } catch { /* 忽略 */ }
+        } finally {
+          this.inCallback = false;
+          this.flushCanvas();
         }
       }
       this.callbacks.clear();

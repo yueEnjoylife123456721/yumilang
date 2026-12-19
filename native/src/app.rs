@@ -1547,64 +1547,23 @@ impl Host {
 
         // ---------- 普通控件 ----------
         match (w.kind, method) {
-            (Kind::Canvas, "line") => {
-                let n = |i: usize| args.get(i).map(|v| v.as_num() as f32).unwrap_or(0.0);
-                let color = args.get(4).and_then(|v| crate::util::parse_color(&v.as_str(), None));
-                let width = args.get(5).map(|v| v.as_num() as f32).unwrap_or(2.0);
-                w.canvas
-                    .push(widgets::CanvasOp::Line(n(0), n(1), n(2), n(3), color, width));
+            // 一次回调里的绘制合成一批送到，界面画完这批才刷新，不会出现画到一半的画面
+            (Kind::Canvas, "batch") => {
+                let raw = args.first().map(|v| v.as_str()).unwrap_or_default();
+                if let Ok(Value::Array(ops)) = serde_json::from_str::<Value>(&raw) {
+                    for op in ops {
+                        let name = op.get(0).and_then(|v| v.as_str()).unwrap_or("");
+                        let call_args: Vec<Val> = op
+                            .get(1)
+                            .and_then(|v| v.as_array())
+                            .map(|items| items.iter().map(Val::from_json).collect())
+                            .unwrap_or_default();
+                        canvas_op(w, name, &call_args);
+                    }
+                    ctx.request_repaint();
+                }
             }
-            (Kind::Canvas, "rect") => {
-                let n = |i: usize| args.get(i).map(|v| v.as_num() as f32).unwrap_or(0.0);
-                let outline = args.get(4).and_then(|v| crate::util::parse_color(&v.as_str(), None));
-                let fill = args
-                    .get(5)
-                    .filter(|v| !v.as_str().is_empty())
-                    .and_then(|v| crate::util::parse_color(&v.as_str(), None));
-                w.canvas
-                    .push(widgets::CanvasOp::Rect(n(0), n(1), n(2), n(3), outline, fill));
-            }
-            (Kind::Canvas, "circle") => {
-                let n = |i: usize| args.get(i).map(|v| v.as_num() as f32).unwrap_or(0.0);
-                let outline = args.get(3).and_then(|v| crate::util::parse_color(&v.as_str(), None));
-                let fill = args
-                    .get(4)
-                    .filter(|v| !v.as_str().is_empty())
-                    .and_then(|v| crate::util::parse_color(&v.as_str(), None));
-                w.canvas
-                    .push(widgets::CanvasOp::Circle(n(0), n(1), n(2), outline, fill));
-            }
-            (Kind::Canvas, "oval") => {
-                let n = |i: usize| args.get(i).map(|v| v.as_num() as f32).unwrap_or(0.0);
-                let outline = args.get(4).and_then(|v| crate::util::parse_color(&v.as_str(), None));
-                let fill = args
-                    .get(5)
-                    .filter(|v| !v.as_str().is_empty())
-                    .and_then(|v| crate::util::parse_color(&v.as_str(), None));
-                w.canvas.push(widgets::CanvasOp::Ellipse(
-                    n(0), n(1), n(2), n(3), outline, fill,
-                ));
-            }
-            (Kind::Canvas, "polyline") | (Kind::Canvas, "polygon") => {
-                let points = args.first().map(parse_points).unwrap_or_default();
-                let outline = args.get(1).and_then(|v| crate::util::parse_color(&v.as_str(), None));
-                let fill = args
-                    .get(2)
-                    .filter(|v| !v.as_str().is_empty())
-                    .and_then(|v| crate::util::parse_color(&v.as_str(), None));
-                let closed = method == "polygon";
-                w.canvas
-                    .push(widgets::CanvasOp::Polygon(points, outline, fill, closed));
-            }
-            (Kind::Canvas, "text") => {
-                let n = |i: usize| args.get(i).map(|v| v.as_num() as f32).unwrap_or(0.0);
-                let text = args.get(2).map(|v| v.as_str()).unwrap_or_default();
-                let size = args.get(3).map(|v| v.as_num() as f32).unwrap_or(14.0);
-                let color = args.get(4).and_then(|v| crate::util::parse_color(&v.as_str(), None));
-                w.canvas
-                    .push(widgets::CanvasOp::Text(n(0), n(1), text, size, color));
-            }
-            (Kind::Canvas, "clear") => w.canvas.clear(),
+            (Kind::Canvas, other) => canvas_op(w, other, &args),
             (Kind::Textarea, "append") => w
                 .props
                 .text
@@ -1689,6 +1648,66 @@ fn load_icon(path: &str) -> Option<egui::IconData> {
 }
 
 /// 把 [[x, y], ...] 形式的数据转成画布坐标点
+/// 把一个画布绘制动作记到控件上；整批绘制和单次绘制都走这里
+fn canvas_op(w: &mut widgets::Widget, method: &str, args: &[Val]) {
+    let n = |i: usize| args.get(i).map(|v| v.as_num() as f32).unwrap_or(0.0);
+    match method {
+        "line" => {
+            let color = args.get(4).and_then(|v| crate::util::parse_color(&v.as_str(), None));
+            let width = args.get(5).map(|v| v.as_num() as f32).unwrap_or(2.0);
+            w.canvas
+                .push(widgets::CanvasOp::Line(n(0), n(1), n(2), n(3), color, width));
+        }
+        "rect" => {
+            let outline = args.get(4).and_then(|v| crate::util::parse_color(&v.as_str(), None));
+            let fill = args
+                .get(5)
+                .filter(|v| !v.as_str().is_empty())
+                .and_then(|v| crate::util::parse_color(&v.as_str(), None));
+            w.canvas
+                .push(widgets::CanvasOp::Rect(n(0), n(1), n(2), n(3), outline, fill));
+        }
+        "circle" => {
+            let outline = args.get(3).and_then(|v| crate::util::parse_color(&v.as_str(), None));
+            let fill = args
+                .get(4)
+                .filter(|v| !v.as_str().is_empty())
+                .and_then(|v| crate::util::parse_color(&v.as_str(), None));
+            w.canvas
+                .push(widgets::CanvasOp::Circle(n(0), n(1), n(2), outline, fill));
+        }
+        "oval" => {
+            let outline = args.get(4).and_then(|v| crate::util::parse_color(&v.as_str(), None));
+            let fill = args
+                .get(5)
+                .filter(|v| !v.as_str().is_empty())
+                .and_then(|v| crate::util::parse_color(&v.as_str(), None));
+            w.canvas.push(widgets::CanvasOp::Ellipse(
+                n(0), n(1), n(2), n(3), outline, fill,
+            ));
+        }
+        "polyline" | "polygon" => {
+            let points = args.first().map(parse_points).unwrap_or_default();
+            let outline = args.get(1).and_then(|v| crate::util::parse_color(&v.as_str(), None));
+            let fill = args
+                .get(2)
+                .filter(|v| !v.as_str().is_empty())
+                .and_then(|v| crate::util::parse_color(&v.as_str(), None));
+            w.canvas
+                .push(widgets::CanvasOp::Polygon(points, outline, fill, method == "polygon"));
+        }
+        "text" => {
+            let text = args.get(2).map(|v| v.as_str()).unwrap_or_default();
+            let size = args.get(3).map(|v| v.as_num() as f32).unwrap_or(14.0);
+            let color = args.get(4).and_then(|v| crate::util::parse_color(&v.as_str(), None));
+            w.canvas
+                .push(widgets::CanvasOp::Text(n(0), n(1), text, size, color));
+        }
+        "clear" => w.canvas.clear(),
+        _ => {}
+    }
+}
+
 fn parse_points(v: &Val) -> Vec<(f32, f32)> {
     let text = v.as_str();
     let parsed: Vec<Vec<f64>> = serde_json::from_str(&text).unwrap_or_default();
