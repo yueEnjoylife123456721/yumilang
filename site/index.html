@@ -254,7 +254,7 @@
 <main id="top">
   <section class="hero">
     <div class="wrap">
-      <div class="eyebrow"><span class="dot"></span> Linux x86_64 · 单文件 · 25 MB 全部下载</div>
+      <div class="eyebrow"><span class="dot"></span> Windows x86_64 · Linux x86_64 · 单文件 · 30 MB 全部下载</div>
       <h1>下载 <span class="accent">YumiLang 桌面版</span><br>中文写程序，原生窗口运行</h1>
       <p class="lead">
         一个可执行文件就是全部：打开是编辑器，写完按 F5 直接运行；
@@ -262,7 +262,8 @@
         也不需要浏览器内核。
       </p>
       <div class="cta">
-        <a class="btn primary" href="downloads/yumi-1.5.0-linux-x86_64" download>下载通用版 · 8.4 MB</a>
+        <a class="btn primary" href="downloads/yumi-1.5.0-windows-x64.zip" download>下载 Windows 版 · 3.3 MB</a>
+        <a class="btn secondary" href="downloads/yumi-1.5.0-linux-x86_64" download>下载 Linux 版 · 8.4 MB</a>
         <a class="btn secondary" href="#install">查看安装方式</a>
         <small>校验和与各发行版安装包见下方</small>
       </div>
@@ -288,12 +289,21 @@
       <div class="grid">
         <div class="card feature">
           <div class="info">
-            <h3>通用可执行文件<span class="tag">推荐</span></h3>
+            <h3>Windows 版<span class="tag">推荐</span></h3>
             <div class="meta">
-              <b>yumi-1.5.0-linux-x86_64</b> · 8.4 MB · 适用于任意 x86_64 Linux
+              <b>yumi-1.5.0-windows-x64.zip</b> · 3.3 MB · 适用于 64 位 Windows 10 / 11
             </div>
-            <div class="meta" style="margin-top:6px">下载后赋予执行权限即可运行，不用安装、不写系统目录。</div>
+            <div class="meta" style="margin-top:6px">解压后双击 yumi.exe 即可运行，不用安装、不需要运行库。</div>
           </div>
+          <a class="dl" href="downloads/yumi-1.5.0-windows-x64.zip" download>下载 3.3 MB</a>
+        </div>
+
+        <div class="card">
+          <h3>Linux 通用可执行文件</h3>
+          <div class="meta">
+            <b>yumi-1.5.0-linux-x86_64</b> · 8.4 MB · 适用于任意 x86_64 Linux
+          </div>
+          <div class="meta" style="margin-top:6px">下载后赋予执行权限即可运行，不用安装、不写系统目录。</div>
           <a class="dl" href="downloads/yumi-1.5.0-linux-x86_64" download>下载 8.4 MB</a>
         </div>
 
@@ -327,8 +337,8 @@
       </div>
 
       <div style="margin-top:14px" class="note">
-        本站提供的是 Linux x86_64 构建。Windows 与 macOS 版本由 GitHub Actions 构建，
-        可在仓库的 Actions / Releases 页面获取；需要我把它们也搬到本站，说一声即可。
+        本站直接提供 Windows 与 Linux x86_64 构建，不用去 GitHub。macOS 版仍在仓库的
+        Actions / Releases 页面提供。
       </div>
     </div>
   </section>
@@ -339,29 +349,35 @@
     <div class="wrap">
       <div class="sec-head">
         <h2>安装与运行</h2>
-        <p>四种方式任选其一</p>
+        <p>五种方式任选其一</p>
       </div>
 
       <div class="steps">
         <div class="step">
-          <h4><span>01</span>通用版：解压即用</h4>
+          <h4><span>01</span>Windows：解压即用</h4>
+          <div class="cmd"><code>解压 yumi-1.5.0-windows-x64.zip
+双击 yumi.exe（或 yumi.exe 程序.yumi）</code><button class="copy" data-copy="解压 yumi-1.5.0-windows-x64.zip 后双击 yumi.exe 即可运行">复制</button></div>
+        </div>
+
+        <div class="step">
+          <h4><span>02</span>Linux 通用版：解压即用</h4>
           <div class="cmd"><code>chmod +x yumi-1.5.0-linux-x86_64
 ./yumi-1.5.0-linux-x86_64</code><button class="copy" data-copy="chmod +x yumi-1.5.0-linux-x86_64
 ./yumi-1.5.0-linux-x86_64">复制</button></div>
         </div>
 
         <div class="step">
-          <h4><span>02</span>Debian / Ubuntu</h4>
+          <h4><span>03</span>Debian / Ubuntu</h4>
           <div class="cmd"><code>sudo apt install ./yumi_1.5.0_amd64.deb</code><button class="copy" data-copy="sudo apt install ./yumi_1.5.0_amd64.deb">复制</button></div>
         </div>
 
         <div class="step">
-          <h4><span>03</span>Fedora / RHEL / openSUSE</h4>
+          <h4><span>04</span>Fedora / RHEL / openSUSE</h4>
           <div class="cmd"><code>sudo dnf install ./yumi-1.5.0-1.x86_64.rpm</code><button class="copy" data-copy="sudo dnf install ./yumi-1.5.0-1.x86_64.rpm">复制</button></div>
         </div>
 
         <div class="step">
-          <h4><span>04</span>Alpine / Arch</h4>
+          <h4><span>05</span>Alpine / Arch</h4>
           <div class="cmd"><code>sudo apk add --allow-untrusted ./yumi_1.5.0_x86_64.apk
 sudo pacman -U yumi-1.5.0-1-x86_64.pkg.tar.zst</code><button class="copy" data-copy="sudo apk add --allow-untrusted ./yumi_1.5.0_x86_64.apk
 sudo pacman -U yumi-1.5.0-1-x86_64.pkg.tar.zst">复制</button></div>
@@ -453,16 +469,18 @@ sudo pacman -U yumi-1.5.0-1-x86_64.pkg.tar.zst">复制</button></div>
         <pre>7623518089e2c6e17d35beed2e7365c3590daacbf7e60dbfdb32b76e2293f3f2  yumi-1.5.0-1-x86_64.pkg.tar.zst
 c2e089671c9cbfc5de6b476149df36dbe49d3a7e21c07b3ef87c33b4a603c625  yumi-1.5.0-1.x86_64.rpm
 7b059d4d1975f1b99d201d18e7a5b9beddc3f7461f9f0a4ea48254daa7827265  yumi-1.5.0-linux-x86_64
+7fcee902d275b2bd514edb47d2dbd85073c6f99e91c8f11599d3b3fcd1d76776  yumi-1.5.0-windows-x64.zip
 c9fc6a18a15c90d3148797cea2ad7650a5e9e632176c1dbce95a7736469f8e21  yumi_1.5.0_amd64.deb
 9bb9dd0f7cb199bf839ad11f21d31be44ab8fa9efb164d9573c1aab320d5675b  yumi_1.5.0_x86_64.apk</pre>
         <p style="color:var(--muted);font-size:12.5px;margin:10px 0 0">
-          校验命令：<code>sha256sum 文件名</code>；也可以直接下载
+          校验命令：<code>sha256sum 文件名</code>（Windows 可用 <code>certutil -hashfile 文件名 SHA256</code>）；也可以直接下载
           <a href="downloads/checksums.txt" style="color:var(--green)">checksums.txt</a>。
         </p>
       </details>
 
       <p class="meta" style="color:var(--muted);font-size:13.5px;margin-top:18px">
-        系统要求：glibc 2.35 及以上（Ubuntu 22.04+ / Debian 12+ 等），以及常见的
+        Windows：64 位 Windows 10 / 11，解压后双击 <code>yumi.exe</code>，不需要额外运行库。<br>
+        Linux：glibc 2.35 及以上（Ubuntu 22.04+ / Debian 12+ 等），以及常见的
         <code>libGL</code>、<code>libxkbcommon-x11</code>、X11 或 Wayland 图形环境。
         主流桌面发行版默认都有；安装包会自动声明依赖。
       </p>
