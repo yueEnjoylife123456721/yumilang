@@ -307,6 +307,12 @@
         rpc({ op: 'timer_stop', token: widget.id });
         return null;
       }
+      if (action === 'decorated') {
+        // 「无边框(真)」表示不要系统边框，而底层参数是 decorated，所以这里取反
+        const wantBorderless = args[0] === undefined ? true : !!args[0];
+        rpc({ op: 'call', id: widget.id, method: 'decorated', args: [!wantBorderless] });
+        return widget;
+      }
       if (action === 'hide' || action === 'show' || action === 'enable' || action === 'disable') {
         const map = { hide: ['visible', false], show: ['visible', true], enable: ['enabled', true], disable: ['enabled', false] };
         const [prop, value] = map[action];
